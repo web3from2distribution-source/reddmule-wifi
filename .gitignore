@@ -1,0 +1,9 @@
+.env
+.env.*
+*.pem
+*.key
+wrangler.toml
+secrets.json
+*.secret
+node_modules/
+.DS_Store
