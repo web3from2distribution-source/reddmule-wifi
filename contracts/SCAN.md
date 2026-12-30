@@ -1,0 +1,34 @@
+# Slither scan — Reddmule v2 contracts (FIXES-2, 2026-12-29)
+
+- Slither 0.11.6, solc 0.8.24 static binary, 10 contracts, 102 detectors.
+- **5 results, all Informational. No high, medium, or low findings.**
+- Slither does not catch logic/deployment bugs (G1/G2 were found by
+  reading + adversarial testing, not by Slither).
+
+1. `incorrect-equality` (Informational, NEW in this run — the check
+   itself is pre-existing): `AccessMetering._safeTransfer` uses
+   `data.length == 0` to tolerate USDC-style tokens returning no
+   bool. This is an exact-length check on returndata, not a balance
+   equality — safe and deliberate. Accepted.
+2. `timestamp` (Informational, F20): weekly windows use
+   `block.timestamp / 7 days` in `mintForPayment` and `burnForUsage`.
+   Accepted: a seconds-level shift cannot move a 7-day limit
+   meaningfully.
+3. `low-level-calls` (Informational, F21): `_safeTransfer` and
+   `_safeTransferFrom` use low-level calls deliberately, same pattern
+   as the escrow, to tolerate tokens returning no bool. Accepted.
+
+Full output saved from the run; the detector summary above is the
+complete finding list (5 results).
+
+## Re-run 2026-12-29 — Dust fixes (Fixes 1–3, AUDIT.md §13)
+
+- Slither 0.11.6, solc 0.8.24 (solc-select), 10 contracts, 102 detectors.
+- **5 results, all Informational — identical to the FIXES-2 run above.
+  No high, medium, or low findings. No NEW findings** vs the §12 run:
+  timestamp (×2, weekly window — F20, accepted), low-level-calls (×2,
+  `_safeTransfer`/`_safeTransferFrom` — F21, deliberate),
+  incorrect-equality (×1, pre-existing `data.length == 0` check).
+- Slither does not catch the Dust-fix logic (dustForMint rounding,
+  gate removal, Dust-stays-on-burn) — those are covered by the
+  227-check test run, not by this scan.

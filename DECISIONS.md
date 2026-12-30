@@ -126,6 +126,7 @@ Ubuntu 24.04 LTS, automatic security updates, SSH key-only (no password, no root
 - B) No blocks, respond to complaints after the fact.
 - My recommendation: A. This is what keeps the Israeli provider from terminating the server.
 - Ruling: **A — Block outbound SMTP (25/465/587) by default, rate-limit new peers, per-user GB caps, suspend on provider abuse notice, publish an abuse contact, picked 2026-12-27, with a user modification: everyone on a 100 GB per week limit. No cool down — the 100 GB/week limit is enough, corrected 2026-12-27. Earlier versions (200 GB/14 days, block-and-create-new-account, 7-day cooldown) are all superseded by this.**
+- Note 2026-12-29 (audit G2, CONFIRMED): the contracts implement the 100 GB/week limit as PER-CHANNEL — 100 GB minted per wallet per week AND 100 GB received via transfer per wallet per week, 200 GB total max, enforced by two separate on-chain trackers (`weeklyMinted`, `weeklyReceived` transfers-in only). See AUDIT.md §11. **G2 picked A by the user on 2026-12-29 — per-channel, confirmed.**
 
 ---
 
@@ -323,7 +324,7 @@ Scan done 2026-12-27 at the user's request: "can it be faked, scan for loopholes
 
 ### Ruling 37 — Fake payment / fake transaction hash
 Loophole: a customer pastes a fake or someone else's Polygon transaction hash, or a hash for a different amount / token, and claims 40 GB. In v1 the admin / portal must verify it — if it only checks "a hash was submitted", it can be faked.
-- A) Verify every payment on-chain before crediting: check the hash on Polygon RPC, token is official USDC 0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359F4, amount ≥ $10 received, recipient is the published payment address, sender is the claiming wallet, and wait for confirmations (recommended).
+- A) Verify every payment on-chain before crediting: check the hash on Polygon RPC, token is official USDC 0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359, amount ≥ $10 received, recipient is the published payment address, sender is the claiming wallet, and wait for confirmations (recommended).
 - B) Admin eyeballs the hash on Polygonscan manually before crediting.
 - C) Credit on hash submission alone, verify later.
 - My recommendation: A. C is how fake credits happen. B works for 5–10 pilot users, but A is the only one that scales.
@@ -335,11 +336,11 @@ Loophole: the same $10 transaction hash is submitted twice, or by two wallets, t
 - My recommendation: A. This is cheap to build and closes the simplest double-spend.
 - Ruling: **A — One transaction hash = one credit, forever, picked 2026-12-28. Hash recorded in append-only ledger, second submission rejected automatically.**
 Loophole: customer sends a fake "USDC" token, WBTC, USDT, or USDC on another chain, and claims it was $10 USDC on Polygon.
-- A) Accept only official Polygon USDC at 0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359F4, on Polygon only, amount ≥ $10 received after fees. Any other token / chain = $0 credit, no refund of the wrong payment (recommended).
+- A) Accept only official Polygon USDC at 0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359, on Polygon only, amount ≥ $10 received after fees. Any other token / chain = $0 credit, no refund of the wrong payment (recommended).
 - B) Accept any stablecoin on Polygon, convert at market rate.
 - C) Accept any token, any chain, admin decides case by case.
 - My recommendation: A. The payment guide already says this — the portal must enforce it, not just say it.
-- Ruling: **A — Accept only official Polygon USDC at 0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359F4, on Polygon only, amount ≥ $12 received after fees, picked 2026-12-28. Any other token / chain = $0 credit, no refund of the wrong payment.**
+- Ruling: **A — Accept only official Polygon USDC at 0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359, on Polygon only, amount ≥ $12 received after fees, picked 2026-12-28. Any other token / chain = $0 credit, no refund of the wrong payment.**
 Loophole: wallet addresses are public. Anyone who knows a customer's wallet can paste it, view their balance, claim their QR, or drain their GB — unless viewing/claiming requires proof they own the wallet.
 - A) Require a free MetaMask signature (a challenge message, no funds moved) before viewing balance / QR / claiming a payment, for that wallet. Signature must match the wallet, be fresh / not expired, and not be reusable (recommended — already built in the portal edit, keep it).
 - B) Wallet address alone is enough to view / claim.
@@ -416,7 +417,7 @@ Key facts already established in the 2026-12-28 discussion (do not re-decide her
 - My recommendation: A. B mis-attributes revenue. C is the strictest version of Ruling 49, and may be picked together with it.
 - Ruling: **B — Treat cellular-without-Reddmule as if it were a Wi-Fi GB sale, picked 2026-12-28. Note: this is an accounting choice — cellular GB used without the tunnel is still carrier GB, not Wi-Fi GB, so the ledger must record it as a Wi-Fi-equivalent sale, not as Wi-Fi GB actually consumed.**
 
-Added at the user's request 2026-12-28: "add all the new decisions as rulings." None of these have been picked yet. Context: user proposed rolling GB into transferable hashes that can be used by anyone — send that many hashes over to the next wallet, and when the last 0.1 GB is gone from that GB the hash for it is burned, and hashes will be encrypted. Discussion 2026-12-28 established: a hash alone cannot be split, a token can; a hash is the receipt / ID, a token is the value / the GB itself; a token transaction never breaks a hash, it creates a new one; an old hash cannot spend GB when there is no token / balance behind it. This is the v2 on-chain GB credits design (Ruling 10, A+C dual ledger), not v1 — v1 is off-chain (Ruling 10 = C). It needs a smart contract, an audit, and Amoy rehearsal before real money, like the Chinese Checkers escrow. It also interacts with Rulings 25–31 (commission / code-lock): if GB can be transferred to anyone, the code locked to the first account and the forever commission do not work the same way — pick these rulings together with 25–31.
+Added at the user's request 2026-12-28: "add all the new decisions as rulings." None of these have been picked yet. Context: user proposed rolling GB into transferable hashes that can be used by anyone — send that many hashes over to the next wallet, and when the last 0.1 GB is gone from that GB the hash for it is burned, and hashes will be encrypted. Discussion 2026-12-28 established: a hash alone cannot be split, a token can; a hash is the receipt / ID, a token is the value / the GB itself; a token transaction never breaks a hash, it creates a new one; an old hash cannot spend GB when there is no token / balance behind it. This is the v2 on-chain GB credits design (Ruling 10, A+C dual ledger), not v1 — v1 is off-chain (Ruling 10 = C). It needs a smart contract and an audit before real money. [UPDATE 2026-12-29: Amoy rehearsal was explicitly rejected by the user for the Reddmule contracts — no Amoy, mainnet only, because mainnet is cheap and more time-effective than searching for test POL/Amoy one at a time. The Chinese Checkers escrow keeps its own Amoy rehearsal history; that is a separate app. Immutability risk, noted once: the Reddmule contracts have no proxy, so a mainnet bug needs a new deployment + migration.] It also interacts with Rulings 25–31 (commission / code-lock): if GB can be transferred to anyone, the code locked to the first account and the forever commission do not work the same way — pick these rulings together with 25–31.
 
 ### Ruling 51 — Transferable GB
 - A) GB is transferable: customer can send GB to any other wallet, gift it, sell it on, no account needed — 1 GB = 1 transferable unit, sent wallet to wallet (recommended by the user, 2026-12-28).
@@ -470,43 +471,43 @@ R37 says "wait for confirmations" with no number. Implemented now: 12.
 R39 as recorded says official USDC only, ≥$12; pricing rulings allow $3/10 GB and $6/20 GB packs. Implemented now: amount received must be ≥ the package price ($3/$6/$12, $3 eSIM).
 - A) ≥ package price (current). B) ≥$12 for everything (kills small packs). C) ≥$12 for the 40 GB pack only, small packs exempt (same as A in effect).
 - My recommendation: **A/C** — confirm the $12 floor was about the 40 GB pack.
-- Ruling: ___
+- Ruling: **A — ≥ package price ($3/$6/$12), picked 2026-12-29.**
 
 ### Ruling 59 — Overpayment and short payment (N4)
 GB is now credited on USDC actually received (R44), so $13 received credits 43.33 GB (+bonus). A short payment (e.g. $11.90 for the $12 pack) credits $0, no refund, order rejected.
 - A) Proportional credit, short = $0 (current). B) Cap credit at the package GB, keep the extra. C) Credit short payments proportionally too (no minimum in effect).
 - My recommendation: **A**, but decide whether short payments get a support top-up path (send the missing $0.10 with a second hash).
-- Ruling: ___
+- Ruling: **Exact package tiers only — picked 2026-12-29, corrected same day. Only exact package amounts are credited, no proportional GB — too hard to audit. A payment credits at the highest package fully covered by the amount sent: $11.90 reverts to the $6 package (20 GB), $5.90 reverts to the $3 package (10 GB), under $3 credits $0. Overpay above a package (e.g. $13 for the $12 pack) credits that package only (40 GB). The excess is NOT kept by the operator — "in 59 we dont end up with any extra money from buyers" — the excess over the credited package price is returned to the buyer (refund to the paying wallet).**
 
 ### Ruling 60 — R40 non-reusable signature vs viewing your balance (N5)
 A signature that can never be reused means signing for every view. Implemented now: 15-minute fresh challenge; viewing allowed inside the window; every claim/recheck consumes the nonce exactly once and the client always signs fresh for claims.
 - A) Current compromise. B) Sign for every single view (strictest). C) 7-day signature like before (replayable if captured).
 - My recommendation: **A**.
-- Ruling: ___
+- Ruling: **A — 15-minute fresh challenge; viewing allowed inside the window; every claim/recheck consumes the nonce exactly once, picked 2026-12-29.**
 
 ### Ruling 61 — R42 no gate vs pilot + invite-only codes (N6)
 R42C: anyone with a wallet can buy. R3C: friends-and-family pilot only. R31A: worker codes invite-only. Implemented now: anyone can buy at regular price with the pilot acknowledgement; unknown codes are rejected (previously any 5 digits worked — that was broken); codes lock to first wallet.
 - A) Current. B) Pilot allowlist of wallets (gate returns). C) Code required to buy at all.
 - My recommendation: **A** in pilot, revisit at public launch. Note: R42C still makes the 100 GB/week limit dodgeable with a new wallet — accepted by the ruling, flagged here.
-- Ruling: ___
+- Ruling: **A — anyone can buy at regular price with the pilot acknowledgement; unknown codes rejected; codes lock to first wallet, picked 2026-12-29.**
 
 ### Ruling 62 — Code lock griefing / frozen codes vs permanent price (N7)
 A code locks on first claim; if that payment proves invalid the portal now unlocks it again (no verified order = no lock), so nobody can burn a worker's code to a throwaway wallet. Frozen codes: unused frozen code can't lock; an already-locked wallet keeps its permanent +10% even if the code is later frozen.
 - A) Current. B) Freeze also ends locked wallets' bonus (breaks "permanent price"). C) Lock only after verified payment (code could be raced by two wallets while pending).
 - My recommendation: **A**.
-- Ruling: ___
+- Ruling: **Invalid payment does nothing — picked 2026-12-29. An invalid payment should not unlock anything, because it never locked anything in the first place: the code locks only on a verified payment. R62 as framed is irrelevant — there is no unlock step. Locked wallets keep their permanent +10% even if the code is later frozen (the code itself never changes, R86).**
 
 ### Ruling 63 — R50B cellular-without-Reddmule as a "Wi-Fi sale" (N8)
 Implemented now: bytes deduct from the cellular ledger; a zero-GB flagged Wi-Fi-equivalent entry records the sale attribution. It is NOT Wi-Fi GB consumed, and it is not double-counted. Open: does it count toward the 100 GB/week limit (currently yes, via cellular usage), does it earn worker commission as a Wi-Fi sale, and who reports it (the phone must report cellular use outside the tunnel — metering can't see it)?
 - A) Current flag-only accounting, counts to weekly limit, no commission. B) Full Wi-Fi sale: deduct Wi-Fi GB too (double-counts the same bytes). C) Drop R50B, record as plain cellular (R50A).
 - My recommendation: **A**, and decide the reporting path before eSIM launch.
-- Ruling: ___
+- Ruling: **Cellular turns off when Reddmule turns off — picked 2026-12-29, threshold added same day. Turn the cell data off also when they turn Reddmule off. There is no cellular-without-Reddmule case: the eSIM data line is tied to the WireGuard tunnel, so when the tunnel/app is off, the cellular data is off too. R63's counting question is moot — no bytes can be used outside the tunnel because the cellular transport is off. Activation threshold (user, 2026-12-29): when Reddmule has credits, it will just use cell data to come on; only when the app can see there is over 0.4 GB of Wi-Fi will it be permitted to turn on both the cell data and the Wi-Fi data. Below 0.4 GB Wi-Fi, both together are not permitted — cell data alone comes on to establish the connection.**
 
 ### Ruling 64 — Hidden reserve vs one unified balance (N9)
 R46: hidden 1 GB, not shown. R47: one balance shown. Implemented now: the reserve is inside the unified balance and labelled "operator-funded reserve" in the eSIM tab, never a charge. A customer can still infer it (+1 GB on activation).
 - A) Current (labelled, included). B) Exclude reserve from shown balance (balance jumps when it is spent — confusing). C) Show two balances (breaks R47).
 - My recommendation: **A**.
-- Ruling: ___
+- Ruling: **Show only the Wi-Fi balance, keep cell data hidden — picked 2026-12-29. The customer sees only their Wi-Fi GB balance; the cellular reserve / cell data is hidden, not shown and not labelled.**
 
 ### Ruling 65 — How does cellular ever build to 10 GB? (N10) — changes something
 Auto-switch spends cellular at 10 GB, back at 0.5 GB. But the only cellular inflow is the 1 GB reserve grant (plus operator top-ups), so 10 GB is unreachable in normal use and the switch may never fire.
@@ -524,43 +525,43 @@ $3 eSIM − $1.75 Citrus provisioning − $0.73 first reserve GB = $0.52 before 
 Implemented now: daemon-reported active count >1, or a new endpoint while the old handshake is <3 minutes fresh, blocks + logs. Cafe Wi-Fi NAT/roaming can change endpoints legitimately and false-block a paying customer.
 - A) Current. B) Grace period: allow endpoint change after 60s idle. C) Only block on reported count >1, never on endpoint change.
 - My recommendation: **B** once the daemon reports real handshakes.
-- Ruling: ___
+- Ruling: **C — only block on reported count >1, never on endpoint change, picked 2026-12-29. User: "C makes me more money, who cares if there are multiple people sharing an account, simply only let 1 account login only, its to easy to create a new metamask wallet." One account login only per wallet; sharing is not policed by endpoint — a new MetaMask wallet is too easy to create for that to matter.**
 
 ### Ruling 68 — Daemon authentication and daemon-down behaviour (N13)
 R43: daemon down = new connections blocked. Implemented now: heartbeat via operatorDaemonPoll; no poll in 3 minutes blocks new config issuance and shows daemon-down. Open: the daemon calls an operator-only action — how does a server script authenticate as owner? And should existing active peers be cut when the daemon dies, or only new connections?
 - A) Daemon gets its own scoped credential; existing peers keep running until balance/weekly checks resume, new connections blocked (current). B) Daemon death disables everyone (fail-closed, harsh). C) Daemon death changes nothing (breaks R43).
 - My recommendation: **A**, with the credential decision made before the Contabo server is rented.
-- Ruling: ___
+- Ruling: **A — daemon gets its own scoped credential; existing peers keep running until balance/weekly checks resume, new connections blocked, picked 2026-12-29.**
 
 ### Ruling 69 — Append-only ledger vs 90-day purge (N14)
 R38: append-only, one hash one credit forever. R12: metering kept 90 days then purged. Implemented now: sale/payment entries are never purged (they are the one-hash proof); detailed usage entries purge to an aggregate after 90 days.
 - A) Current. B) Purge everything at 90 days (hash replay window opens). C) Keep everything forever (breaks metering-only promise).
 - My recommendation: **A**.
-- Ruling: ___
+- Ruling: **B — purge everything at 90 days, picked 2026-12-29. Note: this opens a hash-replay window after 90 days — sale/payment proof is gone after purge, so a payment hash could be replayed after that point. Recorded as picked, against the recommendation.**
 
 ### Ruling 70 — Transferable GB vs code-lock, commission, bans, weekly limit (N15) — changes something
 R51 transferable to anyone collides with: code locked to first wallet + forever worker earning (transferred GB leaves the code behind), abuse suspension (banned wallet sends GB to a fresh wallet), 100 GB/week per-wallet limit, and the 0.1 GB cutoff burn. v2 UI is disabled and flags this; nothing is live.
 - A) Token carries code attribution with it; commission follows the GB. B) Transfer burns attribution; receiving wallet needs its own code. C) Transfers only between wallets with no suspension and under limits, checked by Contract 2 at transfer time.
 - My recommendation: **B + C** before any contract work; also decide mint price (fixed $0.30/GB?) and whether the operator can freeze the token.
-- Ruling: ___
+- Ruling: **B — transfer burns attribution; receiving wallet needs its own code, picked 2026-12-29 in the user's own words after seeing the options. Mint price: B — price-setting function instead of fixed $0.30/GB. Operator freeze: A — no freeze. Correction: B + C was wrongly recorded as picked earlier on 2026-12-29; the user never picked B + C. The real pick, 2026-12-29, is B alone, mint B, freeze A. The v2 contracts' draft assumptions (B + C, fixed $0.30/GB, no freeze) must be updated to match: mint price is now a price-setting function, not fixed.**
 
 ### Ruling 71 — Kill-switch vs paid balances (N16)
 Kill-switch disables every peer immediately; balances stay. Undecided: customer notice, maximum duration, and whether long outages earn bonus GB/refunds.
 - A) Notice in portal + support line, no compensation (current copy). B) Bonus GB after 24h outage. C) Refund path in USDC.
 - My recommendation: **A** for pilot, **B** at public launch.
-- Ruling: ___
+- Ruling: **A leading to a choice between B and C — picked 2026-12-29. Notice in the portal + support line, leading to a choice between B (bonus GB after 24h outage) and C (refund path in USDC).**
 
 ### Ruling 72 — Price lever vs fixed packages (N17) — changes something
 The control panel has a price-change lever; the portal now hard-enforces $3/$6/$12 packages at $0.30/GB. If the operator changes price in one app, the other disagrees.
 - A) Portal packages are the source of truth; control panel mirrors. B) Price lives in one shared setting both apps read. C) Remove the lever until public launch.
 - My recommendation: **B** long-term, **A** until the apps share a database.
-- Ruling: ___
+- Ruling: **Remove the price lever permanently — picked 2026-12-29. The control-panel price lever is removed, permanently, not just until public launch. Portal packages ($3/$6/$12 at $0.30/GB) are the price; there is no panel lever to change them.**
 
 ### Ruling 73 — Support channel details (N18)
 Portal shows (310) 795-6784 as call/WhatsApp with the wallet/time/what-happened checklist, plus the in-portal report form. Confirm WhatsApp is on that number and who answers, and whether an email/ticket address should be published too (R24 A+B).
 - A) Phone/WhatsApp + form (current). B) Add published email. C) Form only.
 - My recommendation: **A**, confirm WhatsApp.
-- Ruling: ___
+- Ruling: **A — phone/WhatsApp + form (current), picked 2026-12-29. Open verification: confirm WhatsApp is actually on (310) 795-6784 and who answers it.**
 
 ### Ruling 74 — Secrets and license (added 2026-12-28)
 When the code goes to GitHub / migration, variables/secrets must not be usable from the code in the repo, and public scrutiny of the code is not wanted.
@@ -569,6 +570,10 @@ When the code goes to GitHub / migration, variables/secrets must not be usable f
 - C) Open-source license, repo Public.
 - My recommendation: **A**. A license does not hide public code — a public repo is still visible — so the repo must be Private if scrutiny is not wanted. If a secret ever lands in GitHub, rotate it immediately; deleting it does not un-leak it.
 - Ruling: **A — Secrets in Cloudflare, never in the repo; proprietary study-only license; repo Private, picked 2026-12-28. Updated 2026-12-28: GitHub Pages site is public, repo stays Private — code not visible, site visible.**
+
+### Ruling 85 — Entry list: on/off switch as a temporary valve, not an allowlist (added 2026-12-29, corrected same day)
+An entry list in the control panel gets an on/off switch — not an allowlist. It is a temporary valve to slow traffic when needed: when the entry list is ON, the app is gated momentarily to manual entry only (operator manually approves each entry); when OFF, normal flow resumes. It is temporary — on only while traffic needs slowing, off again when it does not. It does not pick who is allowed in by list; it gates the app to manual entry while it is on.
+- Ruling: **Entry list on/off switch as a temporary valve to manual entry only, picked 2026-12-29.**
 
 ## Open verifications (do not promise these numbers until checked)
 - Israeli provider: written quote, dedicated vs shared, 95th-percentile, VPN-transit allowed, abuse policy.
@@ -579,3 +584,55 @@ When the code goes to GitHub / migration, variables/secrets must not be usable f
 
 ## Next step
 Pick the Blockers (Rulings 1–5) first. Everything else follows from those five.
+
+### Ruling 86 — Worker code is the dealer's ID; member ID is the promo code (added 2026-12-29, corrected same day)
+The worker/dealer code is the dealer's ID. A member's member ID is also used as a promo code. **The code never changes** — not on request, not after a freeze, not after a lock.
+- Ruling: **The code will be the dealer's ID. Their member ID will be used for a promo as well. The code never changes, picked 2026-12-29.**
+
+### Ruling 87 — Community dust: 0.1 GB cell data per 1 GB Wi-Fi, hardcoded (added 2026-12-29)
+Transfers of Wi-Fi GB must carry cell data with them at a hardcoded ratio: **0.1 GB of cell data ("community dust") for every 1 GB of Wi-Fi GB** (10%). Dust is not actual cellular bytes inside a token — a token cannot carry radio/internet data. Dust is a second token balance representing entitlement to cell data; the actual cell data lives off-chain (Citrus eSIM, server reserve). Sending Wi-Fi GB automatically moves the dust with it at the ratio; a sender must have enough dust to send, otherwise they wait until they have built enough. User: "they should be happy to send it if it even turn out to work" — dust moves automatically as part of the transfer, no extra step for the customer. This conflicts with R64 (show only Wi-Fi balance, keep cell data hidden) — dust must be shown to be sent — and requires a contract change + re-audit before deployment.
+- Ruling: **0.1 GB cell dust per 1 GB Wi-Fi, hardcoded, picked 2026-12-29. The community token is called Reddmule Dust. ("Kick" was considered and rejected — it gives away the design a bit too deliberately.) Minted together at purchase, in one transaction: $3 → 10 Reddmule tokens + 1 Reddmule Dust, $6 → 20 + 2, $12 → 40 + 4. Two tokens, different abilities, merged on one contract: 10 Reddmule tokens + 1 Reddmule Dust. Sends can only take place within our smart contract, so sends cannot break the 10:1 ratio — direct transfer() is disabled, the contract send function checks the ratio and reverts if Dust is insufficient. Sendable but not swappable or withdrawable: no DEX swap, no approve to another contract, no cash-out for USDC; the only ways they leave a wallet are a contract-approved send or burn-for-usage. User: "yes, 100%". Dust on bonus GB, picked A 2026-12-29, then corrected same day: Dust on the full GB, including bonus — $12 with a worker code (44 GB) mints **5 Dust, not 4.4** — user: "just give the 5gb instead of 4.4". Dust as Wi-Fi is used, picked A 2026-12-29: Dust stays — using Wi-Fi does NOT burn Dust, except Dust is only spent to turn on/keep on the Wi-Fi; when it reaches 10 GB it gets spent down to 0.5, then access is halted until you top up more. Error messages: "not enough reddmule dust" or "not enough reddmule wifi gb". Transfer gate, picked B 2026-12-29: gate goes — remove the draft-C transfer gate, R70 B alone, no clean-wallet check. A banned wallet could then send its balance to a fresh wallet; that is accepted. **R87 vs R64, recorded 2026-12-29 (round-3 finding H5): R87 wins over R64 in the portal — the customer sees two balances, Wi-Fi GB and Reddmule Dust. The underlying cellular reserve / cell-data ledger stays hidden and is never labelled as cell data; only the Dust balance is shown.**
+
+### Ruling 75 — Commission count-claim (survey D1 + D2, picked 2026-12-29)
+Worker submits a count claim, max 2/month; operator approves/denies; approval queues the payout; claims counted and paid weekly as now (R30: vests immediately, paid weekly). Denied claims do NOT count against the 2/month limit — only approved/paid claims count.
+- Ruling: **A, then A — picked 2026-12-29.**
+
+### Ruling 76 — Alerts (survey D3, picked 2026-12-29)
+In-panel + email from day one, for everything. No alerts exist today; this adds a notification centre plus email for all alerts.
+- Ruling: **C — picked 2026-12-29.**
+
+### Ruling 77 — Analytics dashboard (survey D4, picked 2026-12-29)
+Weekly revenue/GB/users + per-worker table, plus server utilisation + upgrade-trigger gauges (viral transition numbers).
+- Ruling: **B — picked 2026-12-29.**
+
+### Ruling 78 — eSIM automation (survey D8, picked 2026-12-29)
+Wire the Citrus API now. QR + activation code delivered instantly in-portal, Citrus invisible to the customer in the portal flow. Needs a Citrus API key in Cloudflare secrets.
+- Ruling: **B — picked 2026-12-29.**
+
+### Ruling 79 — Admin access (survey D9, picked 2026-12-29)
+Owner only. Control panel remains owner-only, no operator or read-only viewer.
+- Ruling: **A — picked 2026-12-29.**
+
+### Ruling 80 — Refund rule (survey D10, picked 2026-12-29)
+Refund unused GB only, at $0.30/GB in USDC to the paying wallet, only after the customer sends the unused tokens back via sendGB (with Dust at 10:1). GB does not come back on its own — no operator freeze/pull-back.
+- Ruling: **A — picked 2026-12-29.**
+
+### Ruling 81 — Failover switch (survey D14 / C13, picked 2026-12-29, partial)
+Live mirror, synced every 60 seconds; switch flips reads and writes to Cloudflare, flips back merge writes made while on secondary. At least 5 rotating sources, switchable at any time, staying aligned with credits. Store / rotation / alignment check still unpicked.
+- Ruling: **B — picked 2026-12-29. Store: A — Workers KV. Rotation: manual + scheduled — operator turns on the alternate source just before the switch; panel can stay on 1 source for a long time; built way to switch between providers back and forth on a schedule, to minimize heat from one source only; can change every hour once that many APIs are connected. Alignment check: meet in the middle with math by default — if sources disagree on a balance, reconcile by math in the middle by default. User: "So we only lose small fragments if any, no real loss. (We can chop that up as an insignificant cost of doing business)" — rounding/fragment loss is insignificant.**
+
+### Ruling 82 — Credit update (survey D15 / C13, picked 2026-12-29)
+Add, remove, or set GB per wallet, with a reason, logged — for help (goodwill, fix a missed credit) and for abuse (cut to 0.1 GB, zero on ban).
+- Ruling: **A — picked 2026-12-29.**
+
+### Ruling 83 — Payout execution + reconciliation (survey C6, picked 2026-12-29)
+Panel payout only; contract split disabled until a ruling says otherwise. Workers are paid once, via the panel weekly payout, not via the contract split.
+- Ruling: **B — picked 2026-12-29.**
+
+### Ruling 84 — Build order (survey D13, picked 2026-12-29)
+Core first, then claim → alerts → analytics, then alerts-first pass. All in that order. Leave no stone unturned.
+- Ruling: **C, then A, then B — picked 2026-12-29.**
+
+### Ruling 88 — H1 price function removed (round-3 finding, picked 2026-12-29)
+Remove setPricePerGb entirely, per R72. Price is locked at $0.30/GB forever in these contracts; changing the price later means deploying a new contract. Portal "$3 → 10 GB" copy is then always true. No cap/timelock alternative.
+- Ruling: **B — picked 2026-12-29. H2/H3: leave as is, picked 2026-12-29 — H2 accepted as documented (price locked, rounding only on tiers), H3 portal-only Dust enforcement, recorded in writing, no on-chain Dust-spend/halt rule built.**

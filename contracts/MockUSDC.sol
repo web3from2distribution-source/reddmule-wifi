@@ -3,7 +3,7 @@ pragma solidity ^0.8.24;
 
 /// @notice Test-only fake USDC (6 decimals) for local unit tests ONLY.
 /// NEVER deploy this to mainnet and never use it as real USDC.
-/// Mainnet uses official Polygon USDC 0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359F4 only.
+/// Mainnet uses official Polygon USDC 0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359 only.
 contract MockUSDC {
     string public constant name = "Mock USDC";
     string public constant symbol = "mUSDC";

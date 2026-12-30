@@ -11,22 +11,41 @@ import "./GBToken.sol";
 ///   off-chain daemon polls `wg show wg0 transfer` every 60 seconds
 ///   and reports usage here (R10, R14).
 ///
-/// @dev HOW A SALE FLOWS (on-chain part; off-chain verification first):
-///   1. Customer pays USDC on Polygon to THIS contract's address
-///      (the published payment address for v2). That payment is a
-///      normal USDC transfer — its Polygon transaction hash is the
-///      payment hash.
-///   2. The operator daemon verifies that hash off-chain (R37/R57):
-///      token is official Polygon USDC, amount >= package price,
-///      sender is the claiming wallet, 12 confirmations. The
-///      contract cannot verify a past transaction hash on-chain,
-///      so this step stays off-chain — exactly like v1 verification.
-///   3. The operator (daemon wallet) calls mintForPayment with that
-///      hash, buyer, USDC amount and optional worker code. The
-///      contract enforces: hash never used before (one hash = one
-///      credit, forever — R38/R54, replay reverts), amount >= $3,
-///      the USDC actually arrived in this contract, buyer is not
-///      banned, and the 100 GB/week per-wallet limit is not exceeded.
+/// @dev HOW A SALE FLOWS — PULL MODEL (fixed 2026-12-29, audit F1/F2):
+///   1. Customer APPROVES this contract to pull the USDC (MetaMask
+///      approve, in the portal, for exactly the package amount).
+///      No USDC moves yet, and no USDC is ever pushed to this
+///      contract by the customer.
+///   2. The operator daemon verifies off-chain (R37/R57): the
+///      buyer wallet, the package amount (>= $3), the worker code
+///      if any, and that the buyer has approved this contract for
+///      that amount. The mint transaction itself IS the payment.
+///      Audit G9 (FIXED 2026-12-29, R57): the daemon must wait
+///      12 CONFIRMATIONS on the mint transaction before enabling
+///      the buyer's peer — a 1-confirm mint that reorgs would
+///      grant access for GB that was never paid for. There is no
+///      separate wait on a prior transfer (there is none in the
+///      pull model); the 12-confirmation wait is on the mint tx
+///      itself. See DEPLOYMENT_PLAN.md pilot flow A, step 4.
+///   3. The operator (daemon wallet) calls mintForPayment with a
+///      one-time payment hash (an order nonce supplied by the
+///      operator — see below), buyer, USDC amount and optional
+///      worker code. The contract PULLS the USDC from the buyer
+///      with transferFrom, so sender + amount + token are bound
+///      on-chain: minting to an attacker would pull USDC from the
+///      attacker, not the buyer, and an invented hash cannot mint
+///      without real USDC from the named buyer. The contract also
+///      enforces: hash never used before (one hash = one credit,
+///      forever — R38/R54, replay reverts), amount >= $3, buyer
+///      not banned, and the 100 GB/week per-wallet mint limit
+///      (including the +10% bonus) is not exceeded.
+///      PAYMENT HASH NOTE: the hash is NOT a Polygon transaction
+///      hash of a prior payment — there is no prior payment in
+///      the pull model. It is a one-time order nonce (e.g.
+///      keccak256 of order id + buyer + amount), recorded so the
+///      same order can never be credited twice. Off-chain, the
+///      operator must link each hash to exactly one order and
+///      reconcile every mint against the portal ledger.
 ///   4. The contract splits the USDC at once: 85% to the operator
 ///      revenue wallet, 15% to the worker (R25, no cap — R26 C).
 ///      With a worker code the buyer also gets +10% GB, paid for
@@ -38,51 +57,143 @@ import "./GBToken.sol";
 ///      is now eligible for one WireGuard peer (one wallet = one
 ///      peer, R41) while their balance stays above the 0.1 GB
 ///      cutoff. The server reads isAccessAllowed(wallet) / balance.
+///      R87: the mint also mints Reddmule Dust at 10:1 in the same
+///      transaction ($3 -> 10 GB + 1 Dust, $6 -> 20 + 2, $12 -> 40 + 4;
+///      bonus GB included, rounded UP to whole Dust: $12 + code ->
+///      44 GB + 5 Dust, NOT 4.4 — the bonus 4 GB carries 1 Dust,
+///      rounded up from 0.4; see GBToken.dustForMint, Fix 1
+///      2026-12-29).
 ///   6. As GB is used, the daemon calls burnForUsage. It burns at
 ///      most down to the 0.1 GB cutoff — the peer is disabled at
-///      0.1 GB remaining (R14), not at zero.
+///      0.1 GB remaining (R14), not at zero. Each burn call is
+///      capped at 2 GB and 100 GB/week per wallet (audit F4) — a
+///      compromised operator key cannot drain a wallet in one call.
+///      WHAT THE DAEMON MUST SUPPLY (usage proof): each burn must
+///      come from a real `wg show wg0 transfer` poll (<= 60s
+///      interval, so at 200 Mbit/s at most ~1.5 GB could have
+///      been used — the 2 GB cap leaves margin and bounds abuse),
+///      and every burn above 2 GB in a day must be logged and
+///      alerted off-chain. A daemon-signed usage attestation
+///      (signed cumulative usage + monotonic nonce, verified
+///      on-chain) is NOT implemented in this version — it is a
+///      documented follow-up before public launch, not a pilot
+///      blocker, because the per-call / per-week caps bound the
+///      damage a hot daemon key can do.
 ///
-/// @dev TRANSFER RULES (R70 B+C — PICKED 2026-12-29):
+/// @dev TRANSFER RULES (R70 — PICKED 2026-12-29: B ALONE):
 ///   - Transfer BURNS attribution: a transfer carries no worker
 ///     code, no commission, and no locked price with it. The
 ///     receiving wallet needs its own code for its own future buys.
 ///     Commission is paid only on mint, never on transfer.
-///   - Transfers only between clean wallets, under limits, checked
-///     here at transfer time: neither side banned, and the receiver
-///     would not exceed 100 GB received in the current 7-day week.
-///   - A banned wallet can send GB to a fresh wallet to dodge a ban:
-///     this draft BLOCKS that — a banned sender cannot transfer at
-///     all, and a banned receiver cannot receive. That is the R70 C
-///     check. It does not stop a banned user making a new wallet
-///     and buying again (R42 C accepts that in v1); it only stops
-///     laundering an existing balance through a transfer.
+///   - Sends go ONLY through GBToken.sendGB() (R87): direct
+///     transfer()/transferFrom()/approve() revert on the token, and
+///     every send moves Reddmule Dust at 10:1 or reverts.
+///   - The clean-wallet + receiver-limit gate from draft C was
+///     REMOVED 2026-12-29 (R87 transfer-gate pick B, AUDIT.md §13
+///     Fix 3): R70 as picked is B alone — B + C was wrongly recorded
+///     as picked earlier and the user never picked C. There is NO
+///     clean-wallet check in checkTransfer anymore: a banned wallet
+///     CAN send its GB to a fresh wallet, and a banned wallet CAN
+///     receive GB. That is the ACCEPTED consequence of pick B,
+///     recorded in DECISIONS.md (R87) and DEPLOYMENT_PLAN.md.
+///     Banning still blocks buying (mintForPayment), access
+///     (isAccessAllowed), and — off-chain — the daemon will not
+///     enable a banned wallet's peer; it does not seize or freeze
+///     a balance, and it no longer blocks a transfer. That does not
+///     stop a banned user making a new wallet and buying again
+///     (R42 C accepts that in v1); it only ever stopped laundering
+///     an existing balance through a transfer, and pick B removes
+///     even that stop.
+///   - What REMAINS in checkTransfer is ONLY the G2=A receiver
+///     weekly-limit check: a wallet may receive at most 100 GB via
+///     transfer per week (weeklyReceived tracker). The per-channel
+///     limit (100 minted + 100 received/week, 200 total) is
+///     enforced by the separate weekly trackers (weeklyMinted /
+///     weeklyReceived), not by any gate — the mint limit is checked
+///     in mintForPayment against weeklyMinted, the received limit
+///     is checked here against weeklyReceived.
+///   - Mint price is LOCKED at $0.30/GB forever in these contracts
+///     (R88, picked 2026-12-29, removing the R70-mint-B price-setting
+///     function per R72): PRICE_PER_GB_MICRO_USDC = 300_000, a
+///     constant, with NO owner setter of any kind — no cap, no
+///     timelock, no replacement lever. Changing the price later
+///     means deploying a new contract. The portal packages
+///     $3/$6/$12 are the price, and "$3 -> 10 GB" is always true.
+///   - Operator freeze: A — NO FREEZE. No freeze function exists
+///     in either contract. Banning blocks buying and access only;
+///     it does not seize or freeze a balance, and since Fix 3
+///     (2026-12-29) it does NOT block sending/receiving — the
+///     draft-C clean-wallet transfer gate is removed (R70 B alone).
 ///
-/// @dev TRUST NOTES — read before deploying:
+/// @dev TRUST NOTES — read before deploying (corrected after the
+///   2026-12-29 independent audit, findings F1–F7; see AUDIT.md
+///   "FIXES" section — this version still needs a fresh independent
+///   re-audit before mainnet):
 ///   - The operator (daemon) wallet calls mintForPayment and
-///     burnForUsage, but it cannot mint without USDC actually in
-///     this contract, cannot reuse a payment hash, cannot mint to
-///     a banned wallet, and cannot burn below the cutoff. It cannot
-///     move USDC except through the fixed 85/15 split in
-///     mintForPayment, and cannot move anyone's GB tokens.
+///     burnForUsage. It CANNOT mint without real USDC pulled from
+///     the named buyer (pull model, audit F1/F2), cannot reuse a
+///     payment hash, cannot mint to a banned wallet, and cannot
+///     burn below the cutoff or more than 2 GB per call / 100 GB
+///     per week per wallet (audit F4). It cannot move USDC except
+///     through the fixed 85/15 split in mintForPayment, and cannot
+///     move anyone's GB tokens. What it CAN still do (accepted,
+///     bounded risk): mint to the wrong buyer IF that buyer
+///     approved and funded the amount — the operator chooses the
+///     buyer parameter, so a compromised daemon key could credit
+///     a different approved wallet. Mitigation: daemon key is
+///     least-privilege, off-chain reconciliation of every mint
+///     against the portal ledger, and monitoring. A daemon-signed
+///     attestation would remove this; it is a documented follow-up.
 ///   - The owner can rotate operator / revenue wallet, register
 ///     and freeze worker codes, and ban/unban wallets. None of
 ///     those can move escrowed USDC or GB, and banning does not
-///     seize a balance — it only blocks sending/receiving.
+///     seize a balance — it only blocks buying and access (since
+///     Fix 3, 2026-12-29, it does NOT block sending/receiving).
+///     A banned wallet may still burn its own balance
+///     down (audit F5) — its balance is not frozen in place.
 ///   - Worker code lock (R27/R28/R62): a code locks to the first
 ///     wallet that uses it, forever. A frozen code cannot be used
 ///     by a new wallet; a wallet already locked to it keeps its
-///     +10% price. An invalid / unverified payment never locks a
-///     code, because locking happens inside mintForPayment only.
-///   - Mint price in this draft is FIXED at $0.30/GB (R7). Whether
-///     the mint price is fixed or follows the portal price lever
-///     (R72) is an open question — see DEPLOYMENT_PLAN.md.
-///   - DRAFT ONLY: no independent audit, no mainnet deployment, no
-///     wiring into the portal / control panel. Mainnet only — no
-///     testnet rehearsal, user decision 2026-12-29.
+///     +10% price (audit F7 — the frozen check now exempts the
+///     locked wallet). An invalid / unverified payment never locks
+///     a code, because locking happens inside mintForPayment only.
+///   - Mint price is LOCKED at $0.30/GB forever in these contracts
+///     (R88, picked 2026-12-29, per R72): PRICE_PER_GB_MICRO_USDC
+///     = 300_000 micro-USDC per GB, a constant. The R70-mint-B
+///     price-setting function was REMOVED 2026-12-29 — there is
+///     no owner price setter of any kind, so the price can never
+///     move away from the portal $3/$6/$12 packages. Changing the
+///     price later means deploying a new contract. See AUDIT.md
+///     §15 (round-3 finding H1, fixed).
+///   - DUST (R87, picked 2026-12-29): every mint also mints
+///     Reddmule Dust at 10:1 inside GBToken.mint() — $3 -> 10 GB +
+///     1 Dust, $6 -> 20 + 2, $12 -> 40 + 4 (bonus GB included,
+///     rounded UP to whole Dust: $12 + code -> 44 GB + 5 Dust, NOT
+///     4.4 — Fix 1, 2026-12-29; see GBToken.dustForMint). Dust is a
+///     second balance on the token, not a separate contract.
+///     Dust as Wi-Fi is used, pick A (Fix 2, 2026-12-29): Dust
+///     STAYS when GB is burned for usage — burnForUsage never
+///     burns Dust. Off-chain, Dust is only spent to turn on/keep
+///     on Wi-Fi: the cellular reserve spends down 10 GB -> 0.5 GB
+///     (portal R48/R65), then access is halted until top-up — the
+///     portal halts with exactly "not enough reddmule dust" or
+///     "not enough reddmule wifi gb".
+///   - DRAFT ONLY: no mainnet deployment, no wiring into the
+///     portal / control panel. Mainnet only — no testnet
+///     rehearsal, user decision 2026-12-29.
 interface IERC20 {
     function transfer(address to, uint256 amount) external returns (bool);
     function transferFrom(address from, address to, uint256 amount) external returns (bool);
     function balanceOf(address account) external view returns (uint256);
+}
+
+/// @notice Minimal view of the GBToken, used ONLY to validate the
+/// constructor (audit G5): a candidate token_ must be a GBToken —
+/// it must expose owner(). A contract with no owner() (e.g.
+/// MockUSDC) reverts the constructor, so a wrong-token deployment
+/// fails loudly at deploy time instead of opaquely at first mint.
+interface IGBTokenCheck {
+    function owner() external view returns (address);
 }
 
 contract AccessMetering is ITransferHook {
@@ -91,9 +202,12 @@ contract AccessMetering is ITransferHook {
     uint8 public constant KIND_TRANSFER = 1;
     uint8 public constant KIND_BURN = 2;
 
-    /// @notice Fixed mint price, micro-USDC per GB: $0.30/GB (R7).
-    /// R70 picked 2026-12-29 (fixed $0.30/GB). OPEN (R72): does it
-    /// follow the portal price lever, or stay fixed?
+    /// @notice Mint price, micro-USDC per GB — LOCKED at $0.30/GB
+    /// forever (R88, picked 2026-12-29, per R72). A constant, not
+    /// a state variable: there is NO owner price setter of any
+    /// kind (the setter was removed 2026-12-29 — see AUDIT.md
+    /// §15, round-3 finding H1). Changing the price later means
+    /// deploying a new contract.
     uint256 public constant PRICE_PER_GB_MICRO_USDC = 300_000;
     /// @notice Smallest mintable payment: $3 = 10 GB (R58 draft: >= package price).
     uint256 public constant MIN_BUY_MICRO_USDC = 3_000_000;
@@ -106,6 +220,21 @@ contract AccessMetering is ITransferHook {
     /// @notice 100 GB per wallet per week (R15).
     uint256 public constant WEEKLY_LIMIT_GB = 100e18;
     uint256 public constant WEEK = 7 days;
+    /// @notice Max metered burn in one burnForUsage call (audit F4).
+    /// At 200 Mbit/s a 60-second metering interval can move at most
+    /// ~1.5 GB, so 2 GB leaves margin and bounds a compromised
+    /// operator key to 2 GB per call.
+    uint256 public constant MAX_BURN_PER_CALL_GB = 2e18;
+    /// @notice Max metered burn per wallet per week (audit F4).
+    uint256 public constant MAX_BURN_PER_WEEK_GB = 100e18;
+    /// @notice Official Polygon USDC, chain 137 (mainnet only).
+    /// Audit G5 (FIXED 2026-12-29): the mainnet deployment MUST
+    /// use this address — see usdcIsOfficial() and the blocking
+    /// deployment-plan gate. Local tests use MockUSDC, so the
+    /// constructor cannot hard-require it (that would break every
+    /// local test); instead the deployment plan asserts
+    /// usdcIsOfficial() == true on-chain before any wiring.
+    address public constant OFFICIAL_USDC = 0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359;
 
     struct WorkerCode {
         address worker;
@@ -134,17 +263,33 @@ contract AccessMetering is ITransferHook {
     address public revenueWallet;
 
     /// @notice One hash = one credit, forever (R38/R54). True once a
-    /// payment hash has been credited; a second use reverts.
+    /// payment hash has been credited; a second use reverts. In the
+    /// pull model (audit F1/F2) the hash is a one-time order nonce,
+    /// not a Polygon transaction hash of a prior payment.
     mapping(bytes32 => bool) public paymentHashUsed;
-    /// @notice USDC that has already been credited, so mintForPayment
-    /// can prove the new payment actually arrived in this contract.
-    uint256 public usdcCredited;
-    /// @notice Banned wallets: cannot buy, send, or receive GB.
+    /// @notice Banned wallets: cannot buy and cannot access. A banned
+    /// wallet CAN send and CAN receive GB (Fix 3, 2026-12-29: the
+    /// draft-C clean-wallet transfer gate is removed, R70 B alone —
+    /// a ban no longer blocks a transfer). A banned wallet may still
+    /// burn its own balance down (F5).
     mapping(address => bool) public banned;
     /// @notice Worker codes, keyed by keccak256 of the 5-digit code.
     mapping(bytes32 => WorkerCode) public workerCodes;
-    /// @notice GB received per wallet per 7-day week (mint + transfer in).
+    /// @notice GB received via TRANSFER per wallet per 7-day week
+    /// (transfers-in ONLY — mints do NOT count here). Used for the
+    /// transfer-receiver limit. Audit G2 — CONFIRMED 2026-12-29
+    /// (G2=A, picked by the user): R15 is per-channel — 100 GB
+    /// minted/week (weeklyMinted) AND 100 GB received via transfer/
+    /// week (this mapping), 200 GB total max. Mints no longer add
+    /// to this mapping, so the two channels are independent and an
+    /// unsolicited transfer still cannot block a victim's minting
+    /// (audit F9). CONFIRMED, do not change.
     mapping(address => mapping(uint256 => uint256)) public weeklyReceived;
+    /// @notice GB minted per wallet per 7-day week (mint only, audit
+    /// F9). The mint weekly limit is checked against THIS, not
+    /// weeklyReceived, so an unsolicited transfer cannot fill a
+    /// victim's mint limit and block their purchase.
+    mapping(address => mapping(uint256 => uint256)) public weeklyMinted;
     /// @notice GB burned per wallet per 7-day week (metered usage).
     mapping(address => mapping(uint256 => uint256)) public weeklyBurned;
 
@@ -192,7 +337,7 @@ contract AccessMetering is ITransferHook {
     }
 
     /// @param usdcToken Official Polygon USDC
-    /// 0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359F4 (chain 137, mainnet only).
+    /// 0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359 (chain 137, mainnet only).
     /// No test token — mainnet deployment only, user decision 2026-12-29.
     /// @param token_ Deployed GBToken address.
     /// @param operator_ Daemon/server wallet.
@@ -200,6 +345,22 @@ contract AccessMetering is ITransferHook {
     constructor(address usdcToken, address token_, address operator_, address revenueWallet_) {
         require(usdcToken != address(0), "usdc is zero address");
         require(token_ != address(0), "token is zero address");
+        // Audit F15: usdc and token must be contracts, not EOAs or
+        // wrong addresses — a wrong address is not caught otherwise.
+        require(usdcToken.code.length > 0, "usdc is not a contract");
+        require(token_.code.length > 0, "token is not a contract");
+        // Audit G5 (FIXED 2026-12-29): token_ must be a GBToken —
+        // it must expose owner(). Deploying with MockUSDC (or any
+        // non-GBToken contract) as token_ reverts here, loudly, at
+        // deploy time. usdcToken must not be the token, this
+        // contract, or the operator/revenue wallets. The official-
+        // USDC check itself is usdcIsOfficial() + the blocking
+        // deployment-plan gate (hard-requiring it here would break
+        // local tests, which use MockUSDC by design).
+        require(usdcToken != token_, "usdc is the token");
+        require(usdcToken != address(this), "usdc is this contract");
+        require(token_ != address(this), "token is this contract");
+        require(IGBTokenCheck(token_).owner() != address(0), "token is not GBToken");
         require(operator_ != address(0), "operator is zero address");
         require(revenueWallet_ != address(0), "revenue wallet is zero address");
         usdc = IERC20(usdcToken);
@@ -209,12 +370,22 @@ contract AccessMetering is ITransferHook {
         revenueWallet = revenueWallet_;
     }
 
+    /// @notice True only if the USDC in this deployment is the
+    /// official Polygon USDC (chain 137). Audit G5: the deployment
+    /// plan MUST assert this is true on-chain before wiring on
+    /// mainnet. False in local tests (MockUSDC) — expected there.
+    function usdcIsOfficial() public view returns (bool) {
+        return address(usdc) == OFFICIAL_USDC;
+    }
+
     // ------------------------------------------------------------------
-    // Pricing views (fixed $0.30/GB in this draft — R70 picked B+C 2026-12-29; R72 open)
+    // Pricing views (R88: price LOCKED at $0.30/GB forever, constant)
     // ------------------------------------------------------------------
 
-    /// @notice GB minted for a USDC amount at $0.30/GB, before bonus.
-    /// $3 -> 10 GB, $6 -> 20 GB, $12 -> 40 GB.
+    /// @notice GB minted for a USDC amount at the LOCKED $0.30/GB
+    /// mint price, before bonus. $3 -> 10 GB, $6 -> 20 GB,
+    /// $12 -> 40 GB — always, because the price cannot change.
+    /// Pure: the price is a compile-time constant (R88).
     function gbForUsdc(uint256 usdcAmount) public pure returns (uint256) {
         return (usdcAmount * 1e18) / PRICE_PER_GB_MICRO_USDC;
     }
@@ -239,16 +410,22 @@ contract AccessMetering is ITransferHook {
     // Mint on verified payment — the only mint path
     // ------------------------------------------------------------------
 
-    /// @notice Credit GB for a verified USDC payment. Called by the
-    /// operator AFTER off-chain verification (R37/R57): official
-    /// USDC, amount >= package price, sender is the buyer, recipient
-    /// is this contract, 12 confirmations. The contract enforces
-    /// what it can on-chain: hash unused, amount >= $3, USDC
-    /// actually in this contract, buyer not banned, weekly limit.
-    /// @param paymentHash The Polygon transaction hash of the USDC
-    /// payment. One hash = one credit, forever — reuse reverts.
-    /// @param buyer Wallet to mint GB to (must be the payment sender).
-    /// @param usdcAmount Micro-USDC actually received (6 decimals).
+    /// @notice Credit GB for a USDC payment — PULL MODEL (audit F1/F2).
+    /// Called by the operator AFTER off-chain verification (R37/R57):
+    /// buyer wallet, package amount >= $3, worker code if any, and
+    /// that the buyer has approved this contract for that amount.
+    /// The contract PULLS the USDC from the buyer with transferFrom,
+    /// so sender + amount + token are bound on-chain. An invented
+    /// hash cannot mint (no USDC is pulled without the buyer's
+    /// approval and balance), and minting "to an attacker" pulls
+    /// USDC from that attacker, not from the real buyer.
+    /// @param paymentHash One-time order nonce (e.g. keccak256 of
+    /// order id + buyer + amount). NOT a Polygon transaction hash
+    /// of a prior payment — there is no prior payment in the pull
+    /// model. One hash = one credit, forever — reuse reverts.
+    /// @param buyer Wallet to mint GB to AND to pull USDC from
+    /// (must have approved this contract for usdcAmount).
+    /// @param usdcAmount Micro-USDC to pull (6 decimals).
     /// @param codeHash keccak256 of the 5-digit worker code, or
     /// bytes32(0) for no code / regular price.
     function mintForPayment(bytes32 paymentHash, address buyer, uint256 usdcAmount, bytes32 codeHash)
@@ -261,50 +438,68 @@ contract AccessMetering is ITransferHook {
         require(buyer != address(0), "buyer is zero address");
         require(!banned[buyer], "buyer is banned");
         require(usdcAmount >= MIN_BUY_MICRO_USDC, "below $3 minimum");
-        // The USDC must actually be in this contract, beyond what has
-        // already been credited. A fake hash, or a hash for a payment
-        // to someone else, cannot pass this check.
-        require(
-            usdc.balanceOf(address(this)) >= usdcCredited + usdcAmount,
-            "USDC not received"
-        );
 
         uint256 gbAmount = gbForUsdc(usdcAmount);
         require(gbAmount > 0, "GB amount is zero");
         uint256 week = currentWeek();
-        require(
-            weeklyReceived[buyer][week] + gbAmount <= WEEKLY_LIMIT_GB,
-            "100 GB/week limit"
-        );
 
         // Worker code: lock, bonus, commission. No code = regular price.
+        // Bonus is computed BEFORE the weekly check (audit F6): the
+        // limit applies to the total minted, bonus included.
         address worker = address(0);
         uint256 workerCommission = 0;
         uint256 bonusGb = 0;
         if (codeHash != bytes32(0)) {
             WorkerCode storage code = workerCodes[codeHash];
             require(code.exists, "unknown worker code");
-            require(!code.frozen, "worker code is frozen");
+            // Audit F7: a frozen code blocks NEW wallets only — the
+            // wallet already locked to it keeps its +10% price (R62).
+            require(!code.frozen || code.lockedWallet == buyer, "worker code is frozen");
             require(
                 code.lockedWallet == address(0) || code.lockedWallet == buyer,
                 "code locked to another wallet"
             );
-            // Lock on first verified use only — an unverified payment
-            // never reaches here, so it can never lock a code (R62).
-            code.lockedWallet = buyer;
             worker = code.worker;
             workerCommission = (usdcAmount * COMMISSION_BPS) / 10000; // 15%
             bonusGb = (gbAmount * BONUS_BPS) / 10000; // +10% GB, operator pays
         }
 
-        // Effects before interactions.
+        // Audit G7 (FIXED 2026-12-29): the worker must not be the
+        // buyer — otherwise the buyer pays their own $1.80
+        // commission back to themselves on their own purchase.
+        require(worker != buyer, "worker cannot be the buyer");
+
+        uint256 totalGb = gbAmount + bonusGb;
+        // Audit F6 + F9: the mint weekly limit is checked against
+        // weeklyMinted (mints only), including the bonus, so a
+        // $30+code mint cannot create 110 GB against a 100 GB limit
+        // and an unsolicited transfer cannot fill a victim's limit.
+        require(
+            weeklyMinted[buyer][week] + totalGb <= WEEKLY_LIMIT_GB,
+            "100 GB/week limit"
+        );
+
+        // Effects before interactions (all state changes happen
+        // before any external call, so a failed pull reverts the
+        // whole transaction including the code lock — a failed
+        // payment never locks a code, R62).
         paymentHashUsed[paymentHash] = true;
-        usdcCredited += usdcAmount;
-        weeklyReceived[buyer][week] += gbAmount + bonusGb;
+        weeklyMinted[buyer][week] += totalGb;
+        // Audit G2 (FIXED 2026-12-29): a mint does NOT add to
+        // weeklyReceived — that mapping is transfers-in only
+        // (per-channel R15: 100 minted/week AND 100 received/week).
+        if (codeHash != bytes32(0)) {
+            workerCodes[codeHash].lockedWallet = buyer;
+        }
+
+        // Pull the payment from the buyer (audit F1/F2). This is the
+        // on-chain payment: it reverts if the buyer never approved
+        // this contract, approved too little, or holds too little.
+        _safeTransferFrom(buyer, usdcAmount);
 
         // Split the USDC at once: 85% operator / 15% worker, or 100%
         // operator with no code. The bonus GB costs the operator
-        // $0.30/GB in minted value, not extra USDC (R29 D).
+        // $0.30/GB at the locked mint price, in minted value, not extra USDC (R29 D).
         if (worker != address(0) && workerCommission > 0) {
             _safeTransfer(worker, workerCommission);
             _safeTransfer(revenueWallet, usdcAmount - workerCommission);
@@ -312,8 +507,8 @@ contract AccessMetering is ITransferHook {
             _safeTransfer(revenueWallet, usdcAmount);
         }
 
-        token.mint(buyer, gbAmount + bonusGb, paymentHash);
-        emit PaymentCredited(paymentHash, buyer, usdcAmount, gbAmount + bonusGb, worker, workerCommission);
+        token.mint(buyer, totalGb, paymentHash);
+        emit PaymentCredited(paymentHash, buyer, usdcAmount, totalGb, worker, workerCommission);
     }
 
     // ------------------------------------------------------------------
@@ -326,14 +521,35 @@ contract AccessMetering is ITransferHook {
     /// was used, only 0.4 GB burns and the peer is disabled at
     /// 0.1 GB remaining. Reverts if the balance is already at or
     /// below the cutoff — there is nothing left to burn for use.
+    /// Audit F4 caps: a single call may burn at most 2 GB, and at
+    /// most 100 GB per wallet per week. At 200 Mbit/s a 60-second
+    /// poll can move at most ~1.5 GB, so a legitimate daemon call
+    /// never hits the 2 GB cap — a call that does is either a bug
+    /// or a compromised operator key, and it is bounded to 2 GB.
+    /// The daemon must supply usage from a real `wg show wg0
+    /// transfer` poll (see the sale-flow note above); a signed
+    /// usage attestation is a documented follow-up, not in this
+    /// version. Works for banned wallets too (F5): banning blocks
+    /// buying/access, it does not freeze the balance, so usage
+    /// already consumed can still be burned down. R87 Fix 2
+    /// (pick A, 2026-12-29): burning GB for usage does NOT burn
+    /// Dust — Dust stays (dustBalanceOf untouched); the 10 GB ->
+    /// 0.5 GB Dust spend-down is the off-chain cellular-reserve
+    /// cycle (portal R48/R65), not a burn here.
     function burnForUsage(address wallet, uint256 gbUsed) external onlyOperator nonReentrant {
         require(wallet != address(0), "wallet is zero address");
         require(gbUsed > 0, "usage is zero");
+        require(gbUsed <= MAX_BURN_PER_CALL_GB, "burn exceeds 2 GB per call");
         uint256 balance = token.balanceOf(wallet);
         require(balance > CUTOFF_GB, "balance at or below cutoff");
         uint256 burnable = balance - CUTOFF_GB;
         uint256 toBurn = gbUsed > burnable ? burnable : gbUsed;
-        weeklyBurned[wallet][currentWeek()] += toBurn;
+        uint256 week = currentWeek();
+        require(
+            weeklyBurned[wallet][week] + toBurn <= MAX_BURN_PER_WEEK_GB,
+            "burn exceeds 100 GB per week"
+        );
+        weeklyBurned[wallet][week] += toBurn;
         token.burnFrom(wallet, toBurn);
         emit UsageBurned(wallet, toBurn, token.balanceOf(wallet));
     }
@@ -343,13 +559,20 @@ contract AccessMetering is ITransferHook {
     // ------------------------------------------------------------------
 
     /// @notice Checked before every mint / transfer / burn. Transfer
-    /// (kind 1) is the R70 C gate: both sides clean, receiver under
-    /// the 100 GB/week limit. Attribution is NOT carried: the hook
-    /// records the transfer, and nothing else follows the GB (R70 B).
-    function checkTransfer(address from, address to, uint256 amount, uint8 kind) external view override onlyToken {
+    /// (kind 1) checks ONLY the G2=A receiver weekly limit (100 GB
+    /// received/week via the weeklyReceived tracker). There is NO
+    /// clean-wallet check here anymore (Fix 3, 2026-12-29: the
+    /// draft-C transfer gate is REMOVED, R70 B alone — a banned
+    /// wallet CAN send and CAN receive; that is the accepted
+    /// consequence of pick B, recorded in DECISIONS.md R87).
+    /// Attribution is NOT carried: the hook records the transfer,
+    /// and nothing else follows the GB (R70 B).
+    function checkTransfer(address, address to, uint256 amount, uint8 kind) external view override onlyToken {
         if (kind == KIND_TRANSFER) {
-            require(!banned[from], "sender is banned");
-            require(!banned[to], "receiver is banned");
+            // Fix 3 (2026-12-29): NO banned-sender / banned-receiver
+            // check — the draft-C clean-wallet gate is removed.
+            // The G2=A received-channel limit REMAINS, enforced by
+            // the weeklyReceived tracker (not by any gate).
             require(
                 weeklyReceived[to][currentWeek()] + amount <= WEEKLY_LIMIT_GB,
                 "receiver 100 GB/week limit"
@@ -357,7 +580,13 @@ contract AccessMetering is ITransferHook {
         } else if (kind == KIND_MINT) {
             require(!banned[to], "receiver is banned");
         } else if (kind == KIND_BURN) {
-            require(!banned[from], "wallet is banned");
+            // Audit F5: a burn destroys the wallet's own GB — it
+            // does not move it anywhere. Blocking it would make a
+            // banned balance unburnable and unusable, i.e. de facto
+            // frozen, contradicting R70 "no freeze / balance not
+            // seized". So burns are NOT blocked for banned wallets:
+            // a banned wallet may burn its own balance down, and
+            // burnForUsage may burn usage already consumed.
         }
     }
 
@@ -393,9 +622,18 @@ contract AccessMetering is ITransferHook {
 
     /// @notice Register a 5-digit worker code. codeHash is
     /// keccak256 of the code string. Invite-only: admin creates it (R31 A).
+    /// Audit G7 (FIXED 2026-12-29): the worker must be a real
+    /// payout wallet — not this contract, the token, the USDC
+    /// token, or the owner (commission to any of those would be
+    /// stranded or paid back to the operator). The worker==buyer
+    /// case is also blocked at mint time (see mintForPayment).
     function registerWorker(bytes32 codeHash, address worker) external onlyOwner {
         require(codeHash != bytes32(0), "code hash is zero");
         require(worker != address(0), "worker is zero address");
+        require(worker != address(this), "worker is this contract");
+        require(worker != address(token), "worker is the token");
+        require(worker != address(usdc), "worker is the USDC token");
+        require(worker != owner, "worker is the owner");
         require(!workerCodes[codeHash].exists, "code already exists");
         workerCodes[codeHash] = WorkerCode({worker: worker, lockedWallet: address(0), frozen: false, exists: true});
         emit WorkerRegistered(codeHash, worker);
@@ -409,8 +647,12 @@ contract AccessMetering is ITransferHook {
         emit WorkerFrozen(codeHash, frozen);
     }
 
-    /// @notice Ban / unban a wallet. Blocks buying, sending, and
-    /// receiving. Does NOT seize or freeze the balance itself.
+    /// @notice Ban / unban a wallet. Blocks buying and access. Does
+    /// NOT block sending or receiving GB (Fix 3, 2026-12-29: the
+    /// draft-C clean-wallet transfer gate is removed, R70 B alone).
+    /// Does NOT seize or freeze the balance itself:
+    /// a banned wallet may still burn its own balance down (F5),
+    /// and metered usage already consumed may still be burned.
     function setBanned(address wallet, bool banned_) external onlyOwner {
         require(wallet != address(0), "wallet is zero address");
         banned[wallet] = banned_;
@@ -427,10 +669,34 @@ contract AccessMetering is ITransferHook {
 
     /// @notice Rotate the revenue wallet. Affects only sales after
     /// the rotation; USDC already split out cannot be redirected.
+    /// Audit G7 (FIXED 2026-12-29): same guard as registerWorker —
+    /// the revenue wallet must be a real payout wallet, not this
+    /// contract, the token, or the USDC token (sales to any of
+    /// those would strand USDC — see G4/sweepUsdc).
     function setRevenueWallet(address revenueWallet_) external onlyOwner {
         require(revenueWallet_ != address(0), "revenue wallet is zero address");
+        require(revenueWallet_ != address(this), "revenue is this contract");
+        require(revenueWallet_ != address(token), "revenue is the token");
+        require(revenueWallet_ != address(usdc), "revenue is the USDC token");
         revenueWallet = revenueWallet_;
         emit RevenueWalletChanged(revenueWallet_);
+    }
+
+    /// @notice Sweep USDC stranded in this contract to the revenue
+    /// wallet. Audit G4 (FIXED 2026-12-29): a correct mint leaves
+    /// a 0 USDC balance (the pull is split out in the same
+    /// transaction), so any balance here is accidental — a
+    /// donation, a misdirected payment, or a misconfigured payout
+    /// address. Owner-only, to the revenue wallet only, with an
+    /// event. It cannot move GB, and it cannot move USDC that is
+    /// part of an in-flight mint (there is none between txs).
+    event UsdcSwept(uint256 amount);
+
+    function sweepUsdc() external onlyOwner nonReentrant {
+        uint256 amount = usdc.balanceOf(address(this));
+        require(amount > 0, "no stranded USDC");
+        _safeTransfer(revenueWallet, amount);
+        emit UsdcSwept(amount);
     }
 
     // ------------------------------------------------------------------
@@ -441,5 +707,14 @@ contract AccessMetering is ITransferHook {
         (bool ok, bytes memory data) =
             address(usdc).call(abi.encodeWithSelector(IERC20.transfer.selector, to, amount));
         require(ok && (data.length == 0 || abi.decode(data, (bool))), "USDC transfer failed");
+    }
+
+    /// @notice Pull USDC from a buyer who approved this contract
+    /// (audit F1/F2 pull model). Tolerates tokens returning no bool.
+    function _safeTransferFrom(address from, uint256 amount) private {
+        (bool ok, bytes memory data) = address(usdc).call(
+            abi.encodeWithSelector(IERC20.transferFrom.selector, from, address(this), amount)
+        );
+        require(ok && (data.length == 0 || abi.decode(data, (bool))), "USDC pull failed");
     }
 }

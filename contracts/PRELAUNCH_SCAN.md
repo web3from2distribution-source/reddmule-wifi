@@ -20,13 +20,17 @@ low-tier pilot below are not skipped.
 - `contracts/DEPLOYMENT_PLAN.md` — rewritten as a **mainnet-only** deployment
   plan. No Amoy steps, no faucet, no test MATIC, no Amoy Polygonscan, no
   MockUSDC deployed anywhere. Official Polygon USDC
-  `0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359F4`, mainnet chain 137, Alchemy
+  `0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359`, mainnet chain 137, Alchemy
   Mainnet RPC only (`ALCHEMY_RPC_URL`). Low-tier pilot discipline kept:
   audit first, then a small mainnet pilot (friends-and-family only), then wider.
-  R70 is recorded as picked 2026-12-29 (B + C).
+  R70 is recorded as picked 2026-12-29 (B + C). **CORRECTED 2026-12-29
+  (see §8): B + C was never picked; the real pick is B alone, mint B,
+  freeze A.**
 - `contracts/GBToken.sol`, `contracts/AccessMetering.sol` — comments/NatSpec
   updated to mainnet-only; R70 references updated from "UNPICKED / draft
   assumption" to "picked 2026-12-29: B + C". **No contract logic changed.**
+  (That "B + C" record was itself wrong — corrected 2026-12-29 to B alone,
+  mint B, freeze A; see §8.)
   Pricing $0.30/GB, commission 15%, 0.1 GB cutoff, 100 GB/week limit all
   verified still in place (see §2).
 - `contracts/MockUSDC.sol` — comment updated: local unit tests only, never
@@ -45,6 +49,7 @@ low-tier pilot below are not skipped.
   app only, no Amoy app; step 5 already said mainnet-only, no Amoy rehearsal.
 - `wireguard-data-bank/files/RULINGS_56-73_TO_DECIDE.md` — no Amoy mention
   was present; no change needed. R70 already recorded there as picked B + C.
+  (That record was itself wrong — corrected 2026-12-29 to B alone; see §8.)
 - Portal / control panel artifacts — **not edited**. Read-only check of
   `ts-spaces/wi-fi-gb-customer-portal/` and `wi-fi-gb-control-panel/`
   (DATA-PLAN.md, NEW-RULINGS.md): zero Amoy / testnet-rehearsal mentions
@@ -82,7 +87,8 @@ static binary (`/tmp/solc-0.8.24`).
 - **Logic unchanged by this update:** only comments/NatSpec were edited.
   Verified: `PRICE_PER_GB_MICRO_USDC = 300_000` ($0.30/GB),
   `COMMISSION_BPS = 1500` (15%), `CUTOFF_GB = 1e17` (0.1 GB),
-  `WEEKLY_LIMIT_GB = 100e18`, R70 B + C.
+  `WEEKLY_LIMIT_GB = 100e18`, R70 B + C. (Historical record of this scan:
+  the price constant is deleted and R70 is B alone as of §8, 2026-12-29.)
 
 ## 3. Leftover Amoy / testnet mentions — live Reddmule files
 
@@ -113,12 +119,80 @@ assignments across the contracts folder, `wireguard-data-bank/files/`,
 `reddmule-wifi-repo/` (excluding `push-batches/`), and the down-pat page.
 
 **Result: 0 hits. No secrets found.** (The official USDC contract address
-`0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359F4` appears in the docs; it is a
+`0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359` appears in the docs; it is a
 public contract address, not a secret. No values are reproduced here.)
 
-## 5. Still NOT done — do not treat this scan as launch-ready
+## 5. Audit + fixes — added 2026-12-29 (after this scan)
 
-- **No independent audit.** Skipping Amoy does not skip the audit.
+- **Independent audit DONE 2026-12-29** (`AUDIT.md`): verdict **NOT SAFE
+  FOR MAINNET PILOT** — 22 findings (1 Critical F1, 3 High F2–F4,
+  8 Medium, 7 Low, 3 Informational). The Critical finding (F1) meant
+  the second normal sale always reverted.
+- **Fixes applied the same day** (AUDIT.md §9): F1+F2 pull-model payment
+  (buyer approves, contract pulls via `transferFrom`, `usdcCredited`
+  deleted); F3 minter starts at `address(0)`, one-time wiring with
+  code-length checks, 0.1 GB cutoff enforced in `GBToken.burnFrom`;
+  F4 burn caps (2 GB/call, 100 GB/week); F5 banned wallet may self-burn;
+  F6 weekly check includes the +10% bonus; F7 frozen code still works
+  for the locked wallet; F9 separate `weeklyMinted` tracker; F10/F15
+  code-length checks; F13 zero transfers allowed; F22
+  `increaseAllowance`/`decreaseAllowance`. Mint price ($0.30/GB),
+  commission (15%), R70 B+C, 0.1 GB cutoff, and no operator freeze
+  unchanged.
+- **Re-verification of the fixed code:** compile solc 0.8.24 clean,
+  zero warnings/errors; author tests **48 passed, 0 failed**
+  (`test/run-tests.js`, rewritten for the pull model, incl. the
+  sequential-sales test); adversarial tests **40 passed, 0 failed**
+  (`test/audit-adversarial.js`, rewritten for the fixed behaviour);
+  Slither 0.11.6 fresh — **4 informational findings only** (`SCAN.md`).
+  `DEPLOYMENT_PLAN.md` pilot flows A/B updated to the pull model
+  (approve → mint; payment hash is now a one-time order nonce).
+- **Open after the fixes:** F8 calendar-week limit (accepted), F11
+  single-EOA owner / no multisig or timelock, F12 no pause switch,
+  F14 hand-rolled ERC-20 / no `permit`, F16–F19 accepted/documented,
+  F2 residual (operator still chooses the buyer parameter) and F4
+  residual (no signed usage attestation) — see AUDIT.md §9.5.
+
+## 6. FIXES-2 — applied 2026-12-29 after the re-audit (AUDIT.md §11)
+
+- **Re-audit verdict: SAFE WITH FIXES** (AUDIT.md §10, 2026-12-29) —
+  9 new findings (0 Critical, 0 High, 2 Medium G1/G2, 5 Low, 2
+  Informational). All of G1, G2, G3, G4, G5, G7, G9 are now fixed:
+  G1 wiring validates the candidate IS the Access contract for this
+  token (`token() == address(this)`); G2 R15 is per-channel in
+  writing (100 GB minted/week AND 100 GB received/week, 200 GB total
+  max — a combined cap was rejected because it re-introduces the F9
+  griefing vector); G3 hook unwired fails closed (mint/transfer/burn
+  revert); G4 owner-only `sweepUsdc()` to the revenue wallet; G5
+  constructor rejects a non-GBToken `token_`, plus `OFFICIAL_USDC`
+  and `usdcIsOfficial()` with a blocking deployment-plan gate; G7
+  worker/revenue address guards and worker != buyer at mint; G9
+  12-confirmation wait on the mint tx before the daemon enables a
+  peer (DEPLOYMENT_PLAN.md pilot flow A).
+- **CORRECTION (found while implementing G5):** the project's
+  documented official Polygon USDC address was a 42-hex-character
+  string and can never be a real address. (The wrong string was
+  corrected out of this file on 2026-12-29; it is not reproduced
+  here.) The correct address is
+  `0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359` (ending …3359),
+  verified against Circle/Polygon docs 2026-12-29. Corrected in the
+  contracts, DEPLOYMENT_PLAN.md, this scan, MockUSDC comment, and
+  DECISIONS.md. It never reached on-chain code before this fix.
+- **Verification of the FIXES-2 code:** compile solc 0.8.24 clean,
+  zero warnings/errors; author tests **48/48**, first auditor's
+  adversarial **40/40**, re-auditor's adversarial **51/51**, new
+  FIXES-2 tests **29/29** — **168 checks, 0 failed**; Slither 0.11.6
+  fresh — **5 informational only** (timestamp, low-level-calls,
+  incorrect-equality on the pre-existing `data.length == 0` check).
+- **Accepted pilot risks recorded in writing** (AUDIT.md §11.8 and
+  DEPLOYMENT_PLAN.md): F11 single-EOA owner, F12 no pause, F8
+  calendar-week limit, F2/F4 residuals.
+
+## 7. Still NOT done — do not treat this scan as launch-ready
+
+- **No THIRD independent re-audit (round 3) of the FIXES-2 code.**
+  The first audit and the re-audit do not cover this code. Skipping
+  Amoy does not skip the audit.
 - **No mainnet deployment.** No contract addresses exist yet.
 - **No Alchemy Mainnet key configured** (`ALCHEMY_RPC_URL` in Cloudflare
   secrets — the user is doing this manually, starting with Alchemy).
@@ -132,4 +206,126 @@ public contract address, not a secret. No values are reproduced here.)
   remote-control panel in the control panel stays paused until then.
 - **No live USDC payment, no live 12-confirmation wait, no live RPC call,
   no gas measurement on mainnet.**
-- Rulings still unpicked: R58–R64, R67–R69, R71–R73 (R70 is picked).
+- Rulings still unpicked: R58–R64, R67–R69, R71–R73. R70 is picked
+  (B alone, mint B, freeze A — corrected 2026-12-29; was wrongly
+  recorded as B + C). G2 is picked A (per-channel, confirmed
+  2026-12-29). R87 (Reddmule Dust, 10:1) is picked 2026-12-29.
+
+## 8. R70-B / R87 / G2-A changes — 2026-12-29 (NOT audited, NOT deployable)
+
+- **R70 B alone:** NatSpec corrected (was wrongly "B + C"). Mint price
+  is now an owner price-setting function (`setPricePerGb`, default
+  $0.30/GB); the fixed `PRICE_PER_GB_MICRO_USDC` constant is deleted.
+  (Historical record of this scan: the price-setting function is
+  REMOVED and the constant restored as the locked price by R88,
+  2026-12-29 — see §10, AUDIT.md §15.)
+  Operator freeze A confirmed — no freeze function exists in either
+  contract (only `freezeWorker`, which freezes a worker *code*).
+  The draft-C transfer gate was REMOVED 2026-12-29 (R87 transfer-gate
+  pick B, Fix 3 — AUDIT.md §13): there is NO clean-wallet check in the
+  Access hook. A banned wallet CAN send its balance to a fresh wallet
+  and CAN receive GB; that is the accepted consequence of pick B.
+  Banning blocks buying and access only. The G2=A received channel
+  (100 GB received/week) is still enforced by the `weeklyReceived`
+  tracker, not by any gate.
+- **R87 Reddmule Dust:** second balance on GBToken, hardcoded 10:1,
+  minted together at purchase ($3 → 10 GB + 1 Dust, $6 → 20 + 2,
+  $12 → 40 + 4; $12 + code → 44 GB + 5 Dust, NOT 4.4 — Fix 1,
+  2026-12-29: the bonus 4 GB carries 1 Dust, rounded up from 0.4).
+  `sendGB()` is the only send path and moves Dust at 10:1 or reverts;
+  direct `transfer()` / `transferFrom()` / `approve()` revert; no swap,
+  no cash-out. Dust is NOT burned on burn-for-usage (Fix 2, pick A:
+  Dust stays; only spent to turn on/keep on Wi-Fi — the 10 GB -> 0.5 GB
+  spend-down is the off-chain cellular-reserve cycle, and the portal
+  halts with exactly "not enough reddmule dust" or "not enough
+  reddmule wifi gb"). The insufficient-Dust revert is currently
+  unreachable through any public function (mint/send/burn preserve
+  Dust >= GB/10) — a guard for a future Dust-spend path, which needs
+  its own ruling. R87 conflicts with R64 (Dust must be shown to be
+  sent) — open item.
+- **G2=A confirmed:** per-channel weekly limits (100 minted + 100
+  received/week, 200 total). No code change — the contracts already
+  implemented this; the pick confirms it.
+- **Verification of this change set:** compile solc 0.8.24 clean, zero
+  warnings/errors; author tests **51/51**, adversarial **43/43**,
+  FIXES-2 **29/29**, re-audit adversarial **51/51**, new R70/R87 tests
+  **42/42** — **216 checks, 0 failed**; Slither 0.11.6 fresh —
+  **5 informational only** (timestamp ×2, low-level-calls ×2,
+  incorrect-equality ×1 on the pre-existing `data.length == 0` check),
+  no high/medium/low, no new findings vs the FIXES-2 run. New test file:
+  `test/r70-r87-tests.js`. Existing suites were updated to the send-gate.
+- **USDC address:** the wrong 42-char string was swept out of the live
+  contracts/docs (this scan, DEPLOYMENT_PLAN.md, AUDIT.md, DECISIONS.md,
+  PAYMENT_GUIDE, FEATURE_SURVEY.md). It STILL appears in generated /
+  history files deliberately not edited (portal + control-panel built
+  bundles, `space-versions/`, `push-batches/*.json`, hidden conversation
+  files). The portal's live copy must be fixed by the app workstream
+  (FEATURE_SURVEY.md F1).
+- **Still NOT done (at §8 time):** no third independent re-audit
+  (round 3) — required to cover the R70-B / R87 code as well as
+  FIXES-2. No mainnet deployment. Nothing in this section makes the
+  contracts deployable. (Superseded by §9 below: the Dust fixes add a
+  third change set the round-3 re-audit must now cover.)
+
+## 9. Dust fixes, Fixes 1–3 — 2026-12-29 (NOT audited, NOT deployable)
+
+- **Fix 1 — Dust on bonus GB: 5 Dust, not 4.4.** `GBToken.dustForMint()`
+  rounds exact 10:1 UP to whole Dust ($12 + code → 44 GB + 5 Dust;
+  the bonus 4 GB carries 1 Dust, rounded up from 0.4 — deliberately
+  NOT a strict 10:1 on the bonus). Sends still move Dust at the exact
+  10:1 ratio (`dustForGb()`). The portal matches
+  (`dustGrantedForBuy()`, `dustGbForWifiGb()`).
+- **Fix 2 — Dust as Wi-Fi is used, pick A: Dust STAYS.** `burnForUsage`
+  and self-burn never burn Dust (test-verified: drained to the 0.1 GB
+  cutoff, Dust untouched). The 10 GB -> 0.5 GB spend-down is the
+  off-chain cellular-reserve cycle (portal R48/R65); the portal halts
+  access with exactly "not enough reddmule dust" or "not enough
+  reddmule wifi gb" (`accessHaltReason()`, wired into peer cutoff,
+  operator re-enable, and the daemon-poll `haltReason` field).
+- **Fix 3 — Transfer gate B: the draft-C gate is REMOVED.** No
+  clean-wallet check in `checkTransfer` — a banned wallet CAN send its
+  balance to a fresh wallet and CAN receive GB (accepted consequence
+  of pick B, recorded in DECISIONS.md R87). G2=A per-channel limits
+  are still enforced by the separate weekly trackers
+  (`weeklyMinted` / `weeklyReceived`), not by any gate: receiver at
+  100 GB received/week is still blocked, sender at 100 GB minted/week
+  is still blocked.
+- **Verification of this change set:** compile solc 0.8.24 clean, zero
+  warnings/errors; author tests **52/52**, adversarial **43/43**,
+  FIXES-2 **29/29**, re-audit adversarial **51/51**, R70/R87 tests
+  **52/52** — **227 checks, 0 failed**; portal tier/Dust logic
+  **13/13**; portal typecheck clean (server + client); Slither 0.11.6
+  fresh — **5 informational only** (timestamp ×2, low-level-calls ×2,
+  incorrect-equality ×1), no high/medium/low, no NEW findings vs the
+  §12 run.
+- **Still NOT done:** no third independent re-audit (round 3) — now
+  required to cover the FIXES-2 code, the R70-B / R87 code, AND these
+  Dust fixes. No mainnet deployment. Nothing in this section makes the
+  contracts deployable.
+
+## 10. R88 / H1 fix — price function removed, 2026-12-29 (AUDIT.md §15) (NOT audited, NOT deployable)
+
+- **R88 (picked 2026-12-29, B):** the R70-mint-B price-setting function
+  is REMOVED entirely, per R72. `setPricePerGb` and the
+  `PricePerGbChanged` event are gone; `pricePerGbMicroUsdc` is replaced
+  by the restored constant `PRICE_PER_GB_MICRO_USDC = 300_000`
+  ($0.30/GB, locked forever). No owner price setter of any kind
+  remains. `gbForUsdc()` is now `pure`. Mint math: $3 → 10 GB,
+  $6 → 20 GB, $12 → 40 GB, $12 + code → 44 GB + 5 Dust — the portal
+  "$3 → 10 GB" copy is always true.
+- **H2 recorded as accepted:** the price can no longer move, so the
+  Dust:GB ratio cannot invert by a price move; only the picked
+  whole-Dust rounding ("5 not 4.4") remains. See AUDIT.md §15.2.
+- **H3 recorded in writing:** Dust-spend / Dust-halt enforcement is
+  portal-only; on-chain Dust is an entitlement record, not an access
+  gate; no on-chain Dust enforcement is claimed anywhere.
+  See AUDIT.md §15.3.
+- **Verification of this change set:** compile solc 0.8.24 clean, zero
+  warnings/errors; tests 317/317, 0 failed (run-tests 52/52,
+  audit-adversarial 43/43, reaudit-adversarial 51/51, fixes2-tests
+  29/29, r70-r87-tests 50/50, round3-adversarial 92/92); Slither
+  0.11.6 — 5 informational only, no NEW findings — see AUDIT.md §15.4
+  for the final numbers. The portal apps were NOT edited.
+- **Still NOT done:** round-4 independent re-audit of this change set
+  (required — H1 was a code change). No mainnet deployment. Nothing in
+  this section makes the contracts deployable.
