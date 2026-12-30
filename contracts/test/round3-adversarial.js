@@ -67,6 +67,14 @@ async function main() {
     await (await usdc.connect(signer).approve(await access.getAddress(), amt)).wait();
     await (await access.connect(S.operator).mintForPayment(h, addr, amt, code, { gasLimit: 1000000 })).wait();
   };
+  // R89 (picked 2026-12-30): exact packages only — $30 is not a
+  // package. Minting 100 GB in a week is three exact sales:
+  // $12 + $12 + $6 (40 + 40 + 20 GB).
+  const pay100 = async (signer, addr, base) => {
+    await pay(signer, addr, USDC(12), hash(base + "-a"));
+    await pay(signer, addr, USDC(12), hash(base + "-b"));
+    await pay(signer, addr, USDC(6), hash(base + "-c"));
+  };
   const bal = (a) => token.balanceOf(a);
   const dust = (a) => token.dustBalanceOf(a);
   // Dust invariant claimed in GBToken header: dust >= floor(balance/10)
@@ -157,8 +165,9 @@ async function main() {
 
   // Receiver weekly limit STILL enforced (this is NOT the removed gate)
   // fresh holds 10 received; top recv up: recv already received 10+44+13.37 = 67.37 GB this week.
-  // Stranger only holds 24.13 GB, so fund them with $18 (60 GB) first, then send 32.63 more -> 100.00.
-  await pay(S.stranger, A.stranger, USDC(18), hash("r3-g6-fund"));
+  // Stranger only holds 24.13 GB, so fund them with $12+$6 (60 GB) first, then send 32.63 more -> 100.00.
+  await pay(S.stranger, A.stranger, USDC(12), hash("r3-g6-fund-a"));
+  await pay(S.stranger, A.stranger, USDC(6), hash("r3-g6-fund-b"));
   await (await token.connect(S.stranger).sendGB(A.recv, ethers.parseUnits("32.63", 18))).wait();
   check("G6a recv at exactly 100 GB received this week",
     (await access.weeklyReceived(A.recv, await access.currentWeek())) === GB(100));
@@ -168,7 +177,7 @@ async function main() {
   check("G6c zero sendGB to an at-limit receiver SUCCEEDS (limit is inclusive: 100 + 0 <= 100)",
     (await bal(A.recv)) === ethers.parseUnits("100", 18));
   // Per-channel: recv received 100 but minted 0 -> can still mint 100
-  await pay(S.recv, A.recv, USDC(30), hash("r3-g7"));
+  await pay100(S.recv, A.recv, "r3-g7");
   check("G7 victim-of-transfer can still mint 100 GB (per-channel, F9 fixed)",
     (await access.weeklyMinted(A.recv, await access.currentWeek())) === GB(100));
   check("G7b mint did NOT add to weeklyReceived", (await access.weeklyReceived(A.recv, await access.currentWeek())) === GB(100));

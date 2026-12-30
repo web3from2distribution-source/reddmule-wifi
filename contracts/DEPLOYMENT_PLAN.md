@@ -556,3 +556,47 @@ confirms the implemented behaviour.**
 - **Still NOT done:** round-4 independent re-audit of this change set
   (required — H1 was a code change). No mainnet deployment. Nothing in
   this section makes the contracts deployable.
+
+## Changes 2026-12-30 — R89 exact payments only (NOT covered by any audit)
+
+- **R89 (picked 2026-12-30): code accepts $3, $6, $12 exactly —
+  nothing more, nothing less, direct on the cent.** Any other amount
+  credits $0. Supersedes R59's tier-fallback rule ($11.90 → $6 package
+  + $5.90 back, $13 → $12 package + $1 back): no fallback tier, no
+  excess to refund, no manual send-back. In the pull model the mint
+  only pulls the exact package amount, so excess USDC never leaves the
+  customer's wallet. `AccessMetering.sol` gains `PACKAGE_3/6/12_MICRO_USDC`
+  constants and `isExactPackageAmount()`; `mintForPayment` requires
+  exactness before pulling USDC or consuming the payment hash, and
+  `gbForUsdc()` reverts on non-exact amounts (no proportional minting:
+  $3.50 → 11.666 GB no longer exists). `MIN_BUY_MICRO_USDC` (>= $3) is
+  removed. Price stays locked at $0.30/GB (R88), Dust ratios unchanged
+  ($3→10+1, $6→20+2, $12→40+4, $12+code→44+5 Dust).
+- **Tests updated for exactness:** every $30/$18/$3.50/$3.01 mint in
+  the old suites became exact sales via a `pay100` helper ($12+$12+$6
+  = 100 GB); the F6 weekly-limit test now actually proves F6 (fresh
+  wallet + fresh code: 80 GB, then $6+code = 22 GB → 102 GB reverts,
+  $6 no-code = 20 GB → exactly 100 GB succeeds — the old version
+  reverted on the code lock, not the limit). New suite
+  `test/r89-exact-payments.js` (47 checks) proves the twelve
+  non-exact amounts revert with $0 credited / $0 pulled, the hash
+  survives a failed attempt, and exact packages still mint correctly.
+  Verification of this change set: compile solc 0.8.24 clean, zero
+  warnings/errors; tests 453/453, 0 failed (run-tests 54/54,
+  audit-adversarial 46/46, reaudit-adversarial 52/52, fixes2-tests
+  29/29, r70-r87-tests 50/50, round3-adversarial 92/92,
+  round4-adversarial 83/83, r89-exact-payments 47/47); Slither 0.11.6
+  — 5 informational only, no NEW findings — see AUDIT.md §18 for the
+  final numbers.
+- **Portal NOT edited yet (spec only).** The portal still carries the
+  R59 tier-fallback copy and `tierForAmountUsd` fallback in
+  `client/src/App.tsx` and `server/src/actions.ts`. Exact edit spec:
+  `R89_PORTAL_EDIT_SPEC.md` in the goal folder; apply it via
+  artifact.edit before any pilot sale. `portal-tier-dust-tests.js`
+  is updated to R89 (21 cases) and currently runs 11 passed, 10
+  failed against the unedited portal — the expected red state; it
+  must read 21/21 after the edit.
+- **Still NOT done:** round-5 independent re-audit of this change set
+  (required — R89 was a code change) plus the pending portal edit.
+  No mainnet deployment. Nothing in this section makes the contracts
+  deployable.

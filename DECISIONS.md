@@ -636,3 +636,7 @@ Core first, then claim → alerts → analytics, then alerts-first pass. All in 
 ### Ruling 88 — H1 price function removed (round-3 finding, picked 2026-12-29)
 Remove setPricePerGb entirely, per R72. Price is locked at $0.30/GB forever in these contracts; changing the price later means deploying a new contract. Portal "$3 → 10 GB" copy is then always true. No cap/timelock alternative.
 - Ruling: **B — picked 2026-12-29. H2/H3: leave as is, picked 2026-12-29 — H2 accepted as documented (price locked, rounding only on tiers), H3 portal-only Dust enforcement, recorded in writing, no on-chain Dust-spend/halt rule built.**
+
+### Ruling 89 — Exact payments only (picked 2026-12-30)
+Code accepts $3, $6, $12 exactly — nothing more, nothing less, direct on the cent. Any other amount credits $0. Supersedes R59's tier-fallback rule ($11.90 → $6 package + $5.90 back, $13 → $12 package + $1 back). No excess to refund, no manual send-back by the operator. In the pull model the mint only pulls the exact package amount, so excess USDC never leaves the customer's wallet.
+- Ruling: **picked 2026-12-30.**

@@ -72,6 +72,14 @@ async function main() {
     await (await usdc.connect(sg).approve(await access.getAddress(), amt)).wait();
     await (await access.connect(operator).mintForPayment(h, addr, amt, code)).wait();
   };
+  // R89 (picked 2026-12-30): exact packages only — $30 is not a
+  // package. Minting 100 GB in a week is three exact sales:
+  // $12 + $12 + $6 (40 + 40 + 20 GB).
+  const pay100 = async (sg, addr, base) => {
+    await pay(sg, addr, USDC(12), hash(base + "-a"));
+    await pay(sg, addr, USDC(12), hash(base + "-b"));
+    await pay(sg, addr, USDC(6), hash(base + "-c"));
+  };
 
   // ---- D1: Dust ratio minting, one transaction at purchase (R87) ----
   check("D1a token is named Reddmule Dust (not Kick)", (await token.dustName()) === "Reddmule Dust");
@@ -174,7 +182,7 @@ async function main() {
   check("D7a buyer12 minted 84 GB this week, received 0 (channels separate)", (await access.weeklyMinted(A.buyer12, week)) === GB(84) && (await access.weeklyReceived(A.buyer12, week)) === GB(0));
   check("D7b receiver received GB via sends and minted 44 GB — channels tracked separately", (await access.weeklyReceived(A.receiver, week)) > 0n && (await access.weeklyMinted(A.receiver, week)) === GB(44));
   // Poor wallet: receive 100 GB, then still mint 100 GB — 200 total, per-channel allowed.
-  await pay(poor, A.poor, USDC(30), hash("d7-fund")); // poor mints 100 GB first (mint channel)
+  await pay100(poor, A.poor, "d7-fund"); // poor mints 100 GB first (mint channel)
   await (await token.connect(receiver).sendGB(A.poor, GB(66.87))).wait(); // receiver sends its whole balance — fills poor's received channel partially
   check("D7c poor received 66.87 GB via sendGB (received channel)", (await access.weeklyReceived(A.poor, week)) === GB(66.87));
 

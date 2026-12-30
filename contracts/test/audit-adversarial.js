@@ -26,9 +26,9 @@ async function main() {
   const server = ganache.server({ wallet: { totalAccounts: 12 }, logging: { quiet: true } });
   await new Promise((res) => server.listen(8546, res));
   const provider = new ethers.JsonRpcProvider("http://127.0.0.1:8546");
-  const signers = await Promise.all(Array.from({ length: 10 }, (_, i) => provider.getSigner(i)));
-  const [owner, operator, revenue, buyer, friend, worker, attacker, victim, worker2, stranger] = signers;
-  const A = {}; for (const [k, s] of Object.entries({ owner, operator, revenue, buyer, friend, worker, attacker, victim, worker2, stranger })) A[k] = await s.getAddress();
+  const signers = await Promise.all(Array.from({ length: 11 }, (_, i) => provider.getSigner(i)));
+  const [owner, operator, revenue, buyer, friend, worker, attacker, victim, worker2, stranger, f6] = signers;
+  const A = {}; for (const [k, s] of Object.entries({ owner, operator, revenue, buyer, friend, worker, attacker, victim, worker2, stranger, f6 })) A[k] = await s.getAddress();
   const deploy = async (a, b, s, args) => { const f = new ethers.ContractFactory(abi(a), bin(b), s); const c = await f.deploy(...args); await c.waitForDeployment(); return c; };
   const hash = (s) => ethers.keccak256(ethers.toUtf8Bytes(s));
   const codeHash = hash("12345"), code2 = hash("99999");
@@ -43,6 +43,14 @@ async function main() {
     await (await acc.connect(operator).mintForPayment(h, buyerAddr, amt, code)).wait();
   };
   const mintPay = async (h, buyerAddr, amt, code = ZERO32, op = operator) => access.connect(op).mintForPayment(h, buyerAddr, amt, code);
+  // R89 (picked 2026-12-30): exact packages only — $30 is not a
+  // package. Minting 100 GB in a week is three exact sales:
+  // $12 + $12 + $6 (40 + 40 + 20 GB).
+  const pay100 = async (sg, addr, base) => {
+    await pay(sg, addr, USDC(12), hash(base + "-a"));
+    await pay(sg, addr, USDC(12), hash(base + "-b"));
+    await pay(sg, addr, USDC(6), hash(base + "-c"));
+  };
 
   // A1: owner is NOT the minter before wiring — owner mint reverts (F3)
   await reverts("A1 owner mint BEFORE wiring reverts (minter starts at address(0), F3)", token.connect(owner).mint(A.attacker, GB(1000), hash("a1")));
@@ -88,20 +96,36 @@ async function main() {
   // A6: invented hash with no buyer funds/approval reverts (F2)
   await reverts("A6 invented hash (never a real tx) reverts — no USDC pulled (F2)", mintPay(ethers.keccak256(ethers.toUtf8Bytes("invented-" + Date.now())), A.friend, USDC(3)));
 
-  // A7/A8: under/over payment, decimals
-  await reverts("A7 $2.99 underpayment reverts", mintPay(hash("u1"), A.buyer, USDC(2.99)));
-  await pay(buyer, A.buyer, USDC(3.01), hash("u2"));
-  check("A8 $3.01 mints 10.0333..GB (proportional, truncated to wei)", (await token.balanceOf(A.buyer)) === GB("50.033333333333333333"));
+  // A7/A8: under/over payment, decimals — R89 (picked 2026-12-30):
+  // exact packages only. $2.99, $3.01 and every other non-exact
+  // amount revert and credit $0 (the old $3.01 -> 10.0333 GB
+  // proportional mint is gone, as is the R59 tier fallback).
+  await reverts("A7 $2.99 underpayment reverts (R89: not an exact package)", mintPay(hash("u1"), A.buyer, USDC(2.99)));
+  await reverts("A8 $3.01 overpayment reverts (R89: exact $3/$6/$12 only, no proportional mint)", mintPay(hash("u2"), A.buyer, USDC(3.01)));
+  check("A8b buyer still holds exactly 40 GB after both rejected payments", (await token.balanceOf(A.buyer)) === GB(40));
 
-  // A9: weekly-limit bonus bypass CLOSED — $30+code = 110GB must revert (F6)
+  // A9: weekly-limit bonus bypass CLOSED — $30+code = 110GB must revert (F6).
+  // R89: $30 is not an exact package, so the old one-call test is now
+  // three exact sales on a fresh wallet (f6) with a fresh code (code2):
+  // $12 + $12 = 80 GB, then $6+code = 22 GB -> 102 GB reverts (bonus
+  // counts toward the limit), while $6 no-code = 20 GB -> exactly 100 GB
+  // succeeds. (The old test also reverted on the code lock — codeHash
+  // was already locked to the buyer — so it never actually proved F6;
+  // this version does: code2 is fresh and unlocked here.)
   await (await access.connect(owner).registerWorker(codeHash, A.worker)).wait();
-  await (await usdc.connect(owner).mint(A.victim, USDC(30))).wait();
-  await (await usdc.connect(victim).approve(await access.getAddress(), USDC(30))).wait();
-  await reverts("A9 $30+code (110GB) reverts — weekly check now includes bonus (F6)", mintPay(hash("bonus-week"), A.victim, USDC(30), codeHash));
-  check("A9b victim got 0 GB from the rejected mint", (await token.balanceOf(A.victim)) === GB(0));
+  await (await access.connect(owner).registerWorker(code2, A.worker)).wait();
+  await pay(f6, A.f6, USDC(12), hash("bonus-week-1"));
+  await pay(f6, A.f6, USDC(12), hash("bonus-week-2"));
+  check("A9a f6 minted 80 GB in two $12 sales", (await token.balanceOf(A.f6)) === GB(80));
+  await (await usdc.connect(owner).mint(A.f6, USDC(6))).wait();
+  await (await usdc.connect(f6).approve(await access.getAddress(), USDC(6))).wait();
+  await reverts("A9 $6+code (22 GB) reverts: 80 + 22 = 102 GB over the weekly limit incl. bonus (F6)", mintPay(hash("bonus-week-3"), A.f6, USDC(6), code2));
+  check("A9b f6 still holds 80 GB after the rejected mint", (await token.balanceOf(A.f6)) === GB(80));
+  await pay(f6, A.f6, USDC(6), hash("bonus-week-4"));
+  check("A9c $6 no-code lands f6 at exactly the 100 GB/week limit (F6: bonus counts)", (await token.balanceOf(A.f6)) === GB(100));
 
   // A10: Sybil — fresh wallet mints its own 100GB/week (accepted risk, F18 — no identity by design R42)
-  await pay(stranger, A.stranger, USDC(30), hash("sybil-1"));
+  await pay100(stranger, A.stranger, "sybil-1");
   check("A10 Sybil: fresh wallet mints 100GB in same week (per-wallet limit only, accepted R42)", (await token.balanceOf(A.stranger)) === GB(100));
 
   // A11: banned wallet — CAN transfer out and CAN receive (Fix 3,

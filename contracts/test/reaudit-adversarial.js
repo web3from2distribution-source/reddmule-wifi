@@ -177,10 +177,18 @@ async function main() {
     await (await usdc2.connect(sg).approve(await access2.getAddress(), amt)).wait();
     await (await access2.connect(operator).mintForPayment(h, addr, amt, code)).wait();
   };
-  await pay2(s1, A.s1, USDC(30), hash("r11-fund")); // s1: 100 GB minted
+  // R89 (picked 2026-12-30): exact packages only — $30 is not a
+  // package. Minting 100 GB in a week is three exact sales:
+  // $12 + $12 + $6 (40 + 40 + 20 GB).
+  const pay100_2 = async (sg, addr, base) => {
+    await pay2(sg, addr, USDC(12), hash(base + "-a"));
+    await pay2(sg, addr, USDC(12), hash(base + "-b"));
+    await pay2(sg, addr, USDC(6), hash(base + "-c"));
+  };
+  await pay100_2(s1, A.s1, "r11-fund"); // s1: 100 GB minted
   await (await token2.connect(s1).sendGB(A.s2, GB(100))).wait(); // s2 receives 100 GB
   check("R11a s2 received 100 GB unsolicited (weeklyReceived 100)", (await token2.balanceOf(A.s2)) === GB(100));
-  await pay2(s2, A.s2, USDC(30), hash("r11-mint")); // s2 mints ANOTHER 100 GB
+  await pay100_2(s2, A.s2, "r11-mint"); // s2 mints ANOTHER 100 GB
   check("R11b s2 then mints 100 GB too — 200 GB acquired in one week (100 received + 100 minted) — EXPECTED under G2 per-channel R15", (await token2.balanceOf(A.s2)) === GB(200));
   // weekly burn cap: burn 2 GB x 50 = 100 GB, 51st call must revert
   for (let i = 0; i < 50; i++) { await (await access2.connect(operator).burnForUsage(A.s2, GB(2))).wait(); }
@@ -245,10 +253,12 @@ async function main() {
   check("R18 zero sendGB to a banned receiver succeeds (no clean-wallet gate, Fix 3)", (await token.balanceOf(A.victim)) === GB(0));
   await (await access.connect(owner).setBanned(A.victim, false)).wait();
 
-  // R19: $3.50 mint truncates (11.666... GB), commission truncates by <1 micro-USDC
+  // R19: $3.50 is not an exact package — R89 (picked 2026-12-30)
+  // removed proportional minting, so the old 11.666... GB mint is
+  // now a revert that credits $0 and pulls $0 (friend stays 20 GB).
   await fundApprove(friend, A.friend, USDC(3.5));
-  await (await access.connect(operator).mintForPayment(hash("r19"), A.friend, USDC(3.5), ZERO32)).wait();
-  check("R19 $3.50 mints 11.666666666666666666 GB (friend 20 + 11.666... = 31.666..., truncation dust F17)", (await token.balanceOf(A.friend)) === GB("31.666666666666666666"));
+  await reverts("R19 $3.50 mint reverts (R89: exact $3/$6/$12 only, no proportional mint)", access.connect(operator).mintForPayment(hash("r19"), A.friend, USDC(3.5), ZERO32));
+  check("R19b friend still holds 20 GB after the rejected $3.50 mint (credits $0)", (await token.balanceOf(A.friend)) === GB(20));
 
   // R20: operator rotation is immediate — owner sets operator to attacker, attacker mints with a buyer's approval (F11 residual)
   await (await access.connect(owner).setOperator(A.attacker)).wait();

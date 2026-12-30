@@ -37,10 +37,10 @@ async function main() {
   const server = ganache.server({ wallet: { totalAccounts: 12 }, logging: { quiet: true } });
   await new Promise((res) => server.listen(8545, res));
   const provider = new ethers.JsonRpcProvider("http://127.0.0.1:8545");
-  const [owner, operator, revenue, buyer, friend, worker, stranger, seq1, seq2, seq3, victim] =
-    await Promise.all(Array.from({ length: 11 }, (_, i) => provider.getSigner(i)));
+  const [owner, operator, revenue, buyer, friend, worker, stranger, seq1, seq2, seq3, victim, f6] =
+    await Promise.all(Array.from({ length: 12 }, (_, i) => provider.getSigner(i)));
   const A = {};
-  for (const [k, s] of Object.entries({ owner, operator, revenue, buyer, friend, worker, stranger, seq1, seq2, seq3, victim })) A[k] = await s.getAddress();
+  for (const [k, s] of Object.entries({ owner, operator, revenue, buyer, friend, worker, stranger, seq1, seq2, seq3, victim, f6 })) A[k] = await s.getAddress();
 
   const deploy = async (abiFile, binFile, signer, args) => {
     const f = new ethers.ContractFactory(abi(abiFile), bin(binFile), signer);
@@ -68,6 +68,15 @@ async function main() {
     await (await usdc.connect(owner).mint(buyerAddr, amt)).wait();
     await (await usdc.connect(buyerSigner).approve(await access.getAddress(), amt)).wait();
     await (await access.connect(operator).mintForPayment(h, buyerAddr, amt, code)).wait();
+  };
+
+  // R89 (picked 2026-12-30): exact packages only — $30 is not a
+  // package. Minting 100 GB in a week is three exact sales:
+  // $12 + $12 + $6 (40 + 40 + 20 GB).
+  const pay100 = async (buyerSigner, buyerAddr, base) => {
+    await pay(buyerSigner, buyerAddr, USDC(12), hash(base + "-a"));
+    await pay(buyerSigner, buyerAddr, USDC(12), hash(base + "-b"));
+    await pay(buyerSigner, buyerAddr, USDC(6), hash(base + "-c"));
   };
 
   // 0. SEQUENTIAL SALES (audit F1): buyer1 $3, buyer2 $3, buyer3 $12,
@@ -127,29 +136,49 @@ async function main() {
   check("zero-amount sendGB succeeds (F13)", (await token.balanceOf(A.friend)) === GB(2.87));
 
   // 5. Weekly limit: mint limit counts bonus (F6) and mints only (F9)
-  // Friend has 2.87 GB from transfers, weeklyMinted = 0: a $30 no-code
-  // mint (100 GB) must SUCCEED — transfers do not fill the mint limit.
-  await pay(friend, A.friend, USDC(30), hash("pay-4"));
-  check("transfer-in does not fill mint limit: $30 mint = 100 GB (F9)", (await token.balanceOf(A.friend)) === GB(102.87));
+  // Friend has 2.87 GB from transfers, weeklyMinted = 0: three exact
+  // sales ($12+$12+$6 = 100 GB) must SUCCEED — transfers do not fill
+  // the mint limit.
+  await pay100(friend, A.friend, "pay-4");
+  check("transfer-in does not fill mint limit: three exact sales = 100 GB (F9)", (await token.balanceOf(A.friend)) === GB(102.87));
   await reverts("mint over 100 GB/week (minted) rejected", access.connect(operator).mintForPayment(hash("pay-4b"), A.friend, USDC(3), ZERO32));
-  // $30 + code = 110 GB total minted: must revert (F6 — bonus counts)
-  await (await usdc.connect(owner).mint(A.stranger, USDC(30))).wait();
-  await (await usdc.connect(stranger).approve(await access.getAddress(), USDC(30))).wait();
-  await reverts("$30+code mint (110 GB) rejected by weekly limit incl. bonus (F6)", access.connect(operator).mintForPayment(hash("pay-4c"), A.stranger, USDC(30), codeHash));
+  // $30+code mint (110 GB) rejected by weekly limit incl. bonus (F6) —
+  // R89: $30 is not an exact package, so the old one-call test is now
+  // three exact sales on a fresh wallet (f6) with a fresh code: $12 +
+  // $12 = 80 GB, then $6+code = 22 GB -> 102 GB reverts (bonus counts),
+  // while $6 no-code = 20 GB -> exactly 100 GB succeeds. (The old test
+  // also reverted on the code lock — codeHash was already locked to the
+  // buyer — so it never actually proved F6; this version does.)
+  const codeHash2 = hash("54321");
+  await (await access.connect(owner).registerWorker(codeHash2, A.worker)).wait();
+  await pay(f6, A.f6, USDC(12), hash("pay-4c-1"));
+  await pay(f6, A.f6, USDC(12), hash("pay-4c-2"));
+  check("F6 setup: f6 minted 80 GB in two $12 sales", (await token.balanceOf(A.f6)) === GB(80));
+  await (await usdc.connect(owner).mint(A.f6, USDC(6))).wait();
+  await (await usdc.connect(f6).approve(await access.getAddress(), USDC(6))).wait();
+  await reverts("$6+code mint (22 GB) rejected: 80 + 22 = 102 GB over the weekly limit incl. bonus (F6)", access.connect(operator).mintForPayment(hash("pay-4c-3"), A.f6, USDC(6), codeHash2));
+  await pay(f6, A.f6, USDC(6), hash("pay-4c-4"));
+  check("$6 no-code mint lands at exactly the 100 GB/week limit (F6: bonus counts)", (await token.balanceOf(A.f6)) === GB(100));
 
-  // 5b. Griefing (F9): stranger transfers 100 GB to victim; victim can still mint
-  // (victim's weeklyMinted is 0 — the unsolicited transfer only fills weeklyReceived)
-  await pay(stranger, A.stranger, USDC(30), hash("pay-grief-fund")); // stranger: 100 GB minted (30+0 already approved? no — pay() mints+approves fresh)
-  // stranger now holds 100 GB from this mint; transfer 100 GB to victim
-  await (await token.connect(stranger).sendGB(A.victim, GB(100))).wait();
+  // 5b. Griefing (F9): friend transfers 100 GB to victim; victim can still mint
+  // (victim's weeklyMinted is 0 — the unsolicited transfer only fills weeklyReceived).
+  // R89: friend already holds 100 GB minted (three exact sales in §5) + 2.87 GB
+  // received, so no new $30 fund is needed — the old $30 call is gone.
+  await (await token.connect(friend).sendGB(A.victim, GB(100))).wait();
   check("unsolicited 100 GB transfer lands on victim", (await token.balanceOf(A.victim)) === GB(100));
   await pay(victim, A.victim, USDC(3), hash("pay-grief-1"));
   check("griefed victim can still mint $3 (F9 fixed)", (await token.balanceOf(A.victim)) === GB(110));
 
   // 6. Below-minimum and no-approval mints rejected (pull model, F2)
-  await reverts("below $3 minimum rejected", access.connect(operator).mintForPayment(hash("pay-5"), A.buyer, USDC(2), ZERO32));
+  // R89: $2 is not an exact package — it reverts on exactness, before any pull.
+  await reverts("non-exact $2 payment rejected (R89: exact $3/$6/$12 only)", access.connect(operator).mintForPayment(hash("pay-5"), A.buyer, USDC(2), ZERO32));
   await reverts("mint with no buyer approval reverts (USDC pull failed)", access.connect(operator).mintForPayment(hash("pay-6"), A.buyer, USDC(12), ZERO32));
-  await reverts("invented hash with no buyer funds/approval reverts (F2)", access.connect(operator).mintForPayment(hash("invented-xyz"), A.stranger, USDC(3), ZERO32));
+  // R89: the invented-hash buyer is seq1, not stranger — stranger
+  // still holds its §3 $12 USDC + $12 approval (the old §5b $30 fund
+  // that spent it is gone: §5b now uses friend). seq1 has no USDC
+  // and no approval left (its §0 $3 was fully pulled) and weekly
+  // headroom (10 GB minted), so the revert is the pull, F2.
+  await reverts("invented hash with no buyer funds/approval reverts (F2)", access.connect(operator).mintForPayment(hash("invented-xyz"), A.seq1, USDC(3), ZERO32));
 
   // 7. Metered burn: 2 GB/call cap (F4), then drain to cutoff in 2 GB calls
   await (await access.connect(operator).burnForUsage(A.buyer, GB(2))).wait();
@@ -184,9 +213,9 @@ async function main() {
   // It CAN still self-burn (F5).
   await (await access.connect(owner).setBanned(A.friend, true)).wait();
   await (await token.connect(buyer).sendGB(A.friend, GB(0.05))).wait();
-  check("transfer TO a banned wallet now SUCCEEDS (gate removed, Fix 3)", (await token.balanceOf(A.friend)) === GB(102.87 + 0.05));
+  check("transfer TO a banned wallet now SUCCEEDS (gate removed, Fix 3)", (await token.balanceOf(A.friend)) === GB(2.87 + 0.05));
   await (await token.connect(friend).sendGB(A.buyer, GB(0.05))).wait();
-  check("banned wallet CAN send its balance out (gate removed, Fix 3)", (await token.balanceOf(A.friend)) === GB(102.87));
+  check("banned wallet CAN send its balance out (gate removed, Fix 3)", (await token.balanceOf(A.friend)) === GB(2.87));
   const friendBalBefore = await token.balanceOf(A.friend);
   await (await token.connect(friend).burn(GB(1))).wait();
   check("banned wallet CAN burn its own balance down (F5, no freeze)", (await token.balanceOf(A.friend)) === friendBalBefore - GB(1));

@@ -2589,3 +2589,387 @@ are the operational gates in §16.10 (no server, no RPC key, USDC
 address still to be verified on Polygonscan, one-time wiring to be
 verified before calling) — none of them cleared by documentation.
 Nothing is deployed, no mainnet, no real money, no real keys.
+
+## 18. CHANGES 2026-12-30 — R89 exact payments only (NOT covered by any audit)
+
+Ruling 89 (picked 2026-12-30, `DECISIONS.md`): code accepts $3, $6,
+$12 exactly — nothing more, nothing less, direct on the cent. Any
+other amount credits $0. Supersedes R59's tier-fallback rule ($11.90
+→ $6 package + $5.90 back, $13 → $12 package + $1 back). No excess to
+refund, no manual send-back by the operator. In the pull model the
+mint only pulls the exact package amount, so excess USDC never leaves
+the customer's wallet.
+
+### 18.1 What changed (code)
+
+- **`AccessMetering.sol` — exactness is now the mint rule.** Three
+  new constants, `PACKAGE_3_MICRO_USDC = 3_000_000`,
+  `PACKAGE_6_MICRO_USDC = 6_000_000`,
+  `PACKAGE_12_MICRO_USDC = 12_000_000`, plus a public pure view
+  `isExactPackageAmount(usdcAmount)`. `mintForPayment` requires it
+  first — `require(isExactPackageAmount(usdcAmount), "not an exact
+  package amount ($3/$6/$12 only)")` — before any USDC is pulled,
+  before the payment hash is consumed, and before the weekly-limit
+  check. A non-exact attempt therefore credits $0, pulls $0, and
+  leaves the hash usable for a later exact-amount attempt (proven by
+  test R89n/R89o: $11.90 with hash H reverts, then $12 with the same
+  hash H mints 40 GB).
+- **`gbForUsdc` now reverts on non-exact amounts.** The conversion
+  is the single place USDC becomes GB, so exactness is enforced
+  there too — any future mint path that converts through it inherits
+  it. It stays `pure`. $3 → 10 GB, $6 → 20 GB, $12 → 40 GB, unchanged.
+- **`MIN_BUY_MICRO_USDC` (`>= $3`) is REMOVED.** "At least $3" is no
+  longer the rule; exactness is. No other code referenced it.
+- **`GBToken.sol` — comments only.** The `$3.50 → 11.666 GB`
+  fractional-Dust-mint example is removed from the R87 header note
+  and from `dustForMint`: under R89 the only fractional-Dust mint
+  left is the bonus case (44 GB → 5 Dust). `dustForMint` logic,
+  `dustForGb`, mint/burn/send paths — unchanged. Price stays locked
+  at $0.30/GB (R88), Dust ratios unchanged, no other ruling changed.
+
+### 18.2 What was removed
+
+- **Proportional minting.** $3.01 → 10.0333 GB, $3.50 → 11.666 GB,
+  $30 → 100 GB no longer exist anywhere in the contracts. The old
+  §15.2 H2 case ($3.50 → 11.666 GB + 2 Dust, "+71%") can no longer
+  be produced by any mint — it is now a revert, proven by tests D5
+  (round4) and R19 (reaudit) and by the new R89 suite.
+- **R59 tier fallback.** $11.90 → $6 package, $5.90 → $3 package,
+  $13 → $12 package, "excess returned to the paying wallet" — all
+  gone from the contracts. There is no fallback tier and no excess
+  to refund: the pull never takes more than the exact package
+  amount, so nothing extra ever leaves the customer's wallet.
+- **Nothing else.** Weekly limits (100 GB minted + 100 GB received,
+  G2=A), bonus math (+10%, Dust rounded UP to whole Dust: $12+code
+  → 44 GB + 5 Dust, $6+code → 22 GB + 3 Dust, $3+code → 11 GB +
+  2 Dust), commission split (85/15), one-hash-one-credit, burn caps
+  — all unchanged and re-proven by the re-run below.
+
+### 18.3 Test rework — why the old suites had to change
+
+The old suites minted $30 (and $18, $3.50, $3.01) as a shortcut to
+100 GB. Under R89 those amounts revert, so every such mint became
+three exact sales via a new `pay100` helper ($12 + $12 + $6 =
+40 + 40 + 20 GB), and the $18 fund became $12 + $6. Two reworks
+matter beyond the mechanical swap:
+
+- **The old F6 test never actually proved F6.** In `run-tests.js`
+  and `audit-adversarial.js` the "$30+code (110 GB) reverts" test
+  used a code already locked to another wallet, so it reverted on
+  the code lock, before ever reaching the weekly-limit check. The
+  new version (fresh wallet `f6`, fresh code) mints $12 + $12 =
+  80 GB, then proves $6+code = 22 GB → 102 GB reverts on the
+  weekly limit while $6 no-code = 20 GB → exactly 100 GB succeeds.
+  That is now a true F6 proof: the bonus counts toward the limit.
+- **The invented-hash test's buyer had to change.** In
+  `run-tests.js` §5b the griefing fund moved from stranger to
+  friend (friend already held 100 GB minted + 2.87 GB received),
+  which left stranger holding its §3 $12 USDC + $12 approval — so
+  the §6 "invented hash, no funds" mint would have succeeded.
+  The buyer is now `seq1`, who has no USDC and no approval left
+  (its §0 $3 was fully pulled) and weekly headroom, so the revert
+  is the pull (F2) as intended. The §9 friend-balance checks were
+  re-based from 102.87 GB to 2.87 GB for the same reason.
+
+### 18.4 Verification of this change set (run 2026-12-30)
+
+- **Compile — clean.** `npx solcjs --bin --abi --optimize
+  --optimize-runs 200 -o /tmp/r89-build GBToken.sol
+  AccessMetering.sol MockUSDC.sol` (solc 0.8.24 from
+  `node_modules`), rc 0, **zero warnings, zero errors**. All 14
+  shipped `build/` artifacts regenerated from the new source.
+- **Author tests — re-run, all pass:**
+  `node test/run-tests.js` — **54 passed, 0 failed** (was 52; +2
+  F6 checks).
+- **First auditor's adversarial tests:**
+  `node test/audit-adversarial.js` — **46 passed, 0 failed**
+  (was 43; +3: A8b, A9a/A9b/A9c).
+- **Re-auditor's adversarial tests:**
+  `node test/reaudit-adversarial.js` — **52 passed, 0 failed**
+  (was 51; +1 R19b).
+- **FIXES-2 tests:** `node test/fixes2-tests.js` — **29 passed,
+  0 failed** (unchanged).
+- **R70/R87 tests:** `node test/r70-r87-tests.js` — **50 passed,
+  0 failed** (unchanged).
+- **Round-3 adversarial tests:**
+  `node test/round3-adversarial.js` — **92 passed, 0 failed**
+  (unchanged).
+- **Round-4 adversarial tests:**
+  `node test/round4-adversarial.js` — **83 passed, 0 failed**
+  (was 81; +2: C1b gbForUsdc($30) reverts, D5b $3.50 credits $0).
+- **NEW R89 suite:** `node test/r89-exact-payments.js` — **47
+  passed, 0 failed**: package constants + `isExactPackageAmount`
+  (true only for $3/$6/$12, false for $0, $0.01, $2.99, $3.01,
+  $5.90, $11.90, $12.01, $13, $30, and $3 ± 0.000001);
+  `gbForUsdc` exact ($3→10, $6→20, $12→40) and reverts for
+  $11.90, $13, $3.50, $30; twelve non-exact mints ($0.01, $2.99,
+  $3.01, $5.90, $5.99, $6.01, $11.90, $11.99, $12.01, $13, $18,
+  $30) each reverting with $0 credited, $0 pulled, allowance
+  untouched and Access holding $0; $0 reverts; hash reuse after a
+  failed attempt (R89n/R89o); exact mints still correct ($3→10+1,
+  $6→20+2, $12→40+4, $12+code→44+5, $6+code→22+3, $3+code→11+2
+  Dust); splits unchanged (revenue $50.85, worker $3.15, Access
+  $0); price still locked $0.30/GB (R88).
+- **Total: 54 + 46 + 29 + 50 + 52 + 92 + 83 + 47 = 453 checks,
+  0 failed** (baseline before this change set: 317 + 81 = 398).
+- **Slither 0.11.6, fresh** (venv
+  `~/workspace/goals/chinese-checkers-usdc-app/hidden_files/scan-work/venv/bin/slither`,
+  solc 0.8.24 via solc-select, 102 detectors) —
+  **AccessMetering: 5 informational only, no high/medium/low,**
+  identical to the round-3/round-4 runs (timestamp ×2, weekly
+  window — F20, accepted; low-level-calls ×2,
+  `_safeTransfer`/`_safeTransferFrom` — F21, deliberate;
+  incorrect-equality ×1, pre-existing `data.length == 0` check).
+  **GBToken standalone: 0 results.** No NEW findings vs §16.5.
+- **Portal — spec only, NOT edited.** The portal
+  (`~/workspace/ts-spaces/wi-fi-gb-customer-portal/`) is a web
+  artifact and was not hand-edited. Its R59 tier-fallback /
+  excess-goes-back copy and its `tierForAmountUsd` fallback are
+  still live in `client/src/App.tsx` and `server/src/actions.ts`
+  (see the exact edit spec in `R89_PORTAL_EDIT_SPEC.md` beside
+  this file's goal folder — the parent agent applies it via
+  artifact.edit). The portal test
+  `portal-tier-dust-tests.js` was updated to R89 expectations
+  (21 cases: 15 tier cases, 3 Dust-granted, 1 Dust-shown, 2 halt
+  strings) and currently runs **11 passed, 10 failed** against
+  the unedited `actions.ts` — the 10 failures are exactly the
+  tier-fallback cases (T3, T5, T7, T9–T15), i.e. the expected red
+  state proving the portal still needs the fix. It must read
+  21/21 after the portal edit is applied.
+- **Repo sync:** the staged copy in
+  `~/workspace/reddmule-wifi-repo/contracts/` was re-synced to
+  the R89 contracts (GBToken, AccessMetering, MockUSDC,
+  AUDIT.md, DEPLOYMENT_PLAN.md, PRELAUNCH_SCAN.md, SCAN.md,
+  test/ including the new `test/r89-exact-payments.js`, and
+  `portal-tier-dust-tests.js` in the goal folder) and `diff -r`
+  verified clean. NOT pushed to GitHub.
+- **What was NOT re-verified:** no mainnet deployment, no live
+  USDC, no mainnet-fork test, no gas measurement on mainnet, no
+  audit of the off-chain daemon beyond the portal logic tested
+  here, no formal verification. **This section is not a re-audit.
+  A round-5 independent re-audit of the R89 code (plus the still
+  pending portal edit) is required before any mainnet
+  deployment.** The portal edit, once applied, must be verified
+  by re-running `portal-tier-dust-tests.js` to 21/21 and the
+  server + client typechecks.
+
+### 18.5 Carried-over opens (unchanged)
+
+All §16.10 operational gates still stand (no server, no RPC key,
+USDC address still to be verified on Polygonscan, one-time wiring
+to be verified before calling), plus the new one: the portal R89
+edit is still unapplied — until it is, the portal credits by the
+old R59 tier fallback while the contracts enforce exact packages,
+so a $11.90 portal claim would credit the $6 package off-chain
+and then fail on-chain. Apply the portal edit before any pilot
+sale, and do not deploy from the repo until the round-5 re-audit
+passes.
+
+## 19. ROUND-5 RE-AUDIT — fresh independent re-audit of the R89 exact-payments code (2026-12-30)
+
+Independent round-5 re-audit by a fresh auditor who did NOT write
+the R89 fix and took nothing from the fixer on trust. Scope: the
+R89 change set (§18) in `AccessMetering.sol` / `GBToken.sol`, the
+portal R89 alignment, and a re-proof of the key prior fixes. Read
+the contracts in full, compiled them fresh, re-ran every existing
+suite, wrote and ran a new adversarial suite
+(`test/round5-adversarial.js`, 87 checks), ran Slither 0.11.6 fresh,
+and checked the portal by reading `server/src/actions.ts` and
+`client/src/App.tsx` and running `portal-tier-dust-tests.js` plus
+both `tsc --noEmit` typechecks. Sandbox only: no mainnet
+deployment, no live USDC, no mainnet-fork test, no money, no real
+keys, no server rented, nothing pushed to GitHub. Contracts NOT
+edited by this audit.
+
+## VERDICT — SAFE FOR MAINNET PILOT (with the operational gates in §19.9 still to clear)
+
+The R89 exact-payments rule is correctly implemented and
+correctly removes the R59 tier fallback. Every non-exact amount
+tested reverts before any USDC moves and before the payment hash
+is consumed; exact $3/$6/$12 mints still work with unchanged
+Dust and splits; no tier-fallback, excess-return, proportional
+mint, or price-setter path remains anywhere in either contract.
+No new findings of any severity. The carried-over opens from
+rounds 1–4 are unchanged (see §19.8) — they are operational /
+accepted-risk items, not code defects found by this round.
+
+## 19.1 Compile — clean, artifacts verified
+
+- `npx solcjs --bin --abi --optimize --optimize-runs 200 -o
+  /tmp/r5-build GBToken.sol AccessMetering.sol MockUSDC.sol`
+  (solc 0.8.24 from `node_modules`), rc 0, **zero warnings,
+  zero errors**.
+- All 14 shipped `build/` artifacts byte-identical to the fresh
+  compile (`cmp` on every `.abi` and `.bin` — 14/14 MATCH).
+  The shipped build is the source in this folder.
+
+## 19.2 Test suites — ALL re-run by this auditor (fixer's 453/453 confirmed, not trusted)
+
+| Suite | This run |
+|---|---|
+| `test/run-tests.js` | **54 passed, 0 failed** |
+| `test/audit-adversarial.js` | **46 passed, 0 failed** |
+| `test/reaudit-adversarial.js` | **52 passed, 0 failed** |
+| `test/fixes2-tests.js` | **29 passed, 0 failed** |
+| `test/r70-r87-tests.js` | **50 passed, 0 failed** |
+| `test/round3-adversarial.js` | **92 passed, 0 failed** |
+| `test/round4-adversarial.js` | **83 passed, 0 failed** |
+| `test/r89-exact-payments.js` | **47 passed, 0 failed** |
+| **Fixer's suites total** | **453 passed, 0 failed** |
+| **NEW `test/round5-adversarial.js` (this audit)** | **87 passed, 0 failed** |
+| **Grand total** | **540 passed, 0 failed** |
+
+The fixer's claimed 453/453 reproduced exactly. (Note: the first
+draft of this auditor's own suite hit the 100 GB/week mint limit
+because one wallet was re-used for 14 × $12 mints — a test-harness
+bug, not a contract bug; the suite was rewritten with a fresh
+funded wallet per amount and then passed 87/87.)
+
+## 19.3 What the new round-5 adversarial suite proves (87 checks)
+
+- **R5-1 — fourteen non-exact amounts, each fully inert.**
+  $0.01, $0.50, $2.99, $3.01, $5.90, $5.99, $6.01, $11.90, $11.99,
+  $12.01, $13, $18, $30, $100 — each, with the buyer funded and
+  approved for the full amount, reverts; credits $0 GB; pulls $0
+  USDC (buyer balance untouched); leaves the allowance untouched;
+  leaves Access holding $0; leaves `paymentHashUsed` false. The
+  SAME hash then mints an exact $12 → 40 GB (14/14 — the failed
+  attempt never consumes the hash, so a customer who mistypes an
+  amount can retry with the same order hash).
+- **R5-2 — `gbForUsdc` is exact-only.** Reverts for all fourteen
+  amounts above plus $0, $3 − 1 micro-USDC ($2.999999) and $3 + 1
+  micro-USDC ($3.000001); converts exactly $3→10, $6→20, $12→40.
+  Exactness is enforced in the single conversion function as well
+  as in `mintForPayment`, so any future mint path converting
+  through it inherits it.
+- **R5-3 — exact packages still mint correctly.** $3→10 GB + 1
+  Dust, $6→20 + 2, $12→40 + 4, $12 + code→44 + 5 Dust; code-sale
+  split worker $1.80 / revenue $10.20 on the $12 code sale.
+- **R5-4 — the extra dollar never leaves the wallet.** Buyer
+  approves $13, holds $13: $13 mint reverts, buyer still holds
+  $13, Access $0; then an exact $12 mint pulls exactly $12 and
+  leaves $1 in the buyer's wallet. There is no path by which
+  excess USDC is pulled, kept, or "returned" — it is never taken.
+- **R5-5 — no fallback / excess / price path remains.** ABI
+  inspection: no `setPrice` or any price setter, no `MIN_BUY`,
+  no `tier`/`fallback`/`excess` function; `MIN_BUY_MICRO_USDC`
+  is gone; `PRICE_PER_GB_MICRO_USDC == 300000` ($0.30/GB, R88).
+  Grep of both contracts for `MIN_BUY_MICRO_USDC`,
+  `tierForAmount`, `excessUsd`, `excess` returns only doc comments
+  describing the removal — no live code.
+- **R5-6 — prior fixes re-proven.** F3: minter is Access, owner
+  cannot mint directly, `setMinter` one-time. F1/F2: invented hash
+  with no funds/approval reverts (pull model intact). F4: burn
+  > 2 GB per call reverts; burns stop at exactly the 0.1 GB
+  cutoff and a burn at the cutoff reverts; `isAccessAllowed`
+  false at 0.1 GB. G2: $12 mint over the 100 GB/week minted limit
+  reverts (80 GB minted, third $12 rejected). Transfer gate
+  removed (R70 B): banned wallet cannot buy or access, but CAN
+  send GB (5 GB sent to a fresh wallet). Dust ratios unchanged:
+  `dustForGb(44 GB) = 4.4 Dust`, `dustForMint(44 GB) = 5 Dust`.
+  R38: reuse of a used payment hash reverts.
+
+## 19.4 Slither 0.11.6 — fresh, no new findings
+
+- Venv
+  `~/workspace/goals/chinese-checkers-usdc-app/hidden_files/scan-work/venv/bin/slither`
+  (0.11.6), solc 0.8.24 via solc-select, 102 detectors.
+  (Note: `--solc 0.8.24` is not a version flag — it must be the
+  solc binary path; the run used `--solc <venv>/bin/solc`.)
+- **AccessMetering: 5 informational only, no high/medium/low —
+  byte-identical to the round-3/round-4 runs:** timestamp ×2
+  (weekly-window comparisons — F20, accepted), low-level-calls ×2
+  (`_safeTransfer` / `_safeTransferFrom` — F21, deliberate),
+  incorrect-equality ×1 (pre-existing `data.length == 0` check).
+- **GBToken standalone: 0 results.**
+- No NEW findings vs §16.5.
+
+## 19.5 Portal — R89 edit IS applied (contrary to §18.5), verified 21/21
+
+§18.5 said the portal R89 edit was still unapplied. It is now
+applied — the parent agent applied `R89_PORTAL_EDIT_SPEC.md`
+after §18 was written. Verified by reading, not by trust:
+
+- `server/src/actions.ts`: `verifyPaymentOnChain` takes
+  `exactAmountUsd` (not `minAmountUsd`); `settleOrder` passes
+  `exactAmountUsd: order.amountUsd`; the check is
+  `round2(amountUsd) !== round2(args.exactAmountUsd)` with the
+  exact-only invalid reason ("$11.90 and $13 do not credit
+  anything — there is no closest-package fallback and no extra to
+  return"); `tierForAmountUsd` returns a tier only on
+  `Math.abs(amountUsd - p.usd) < 0.000001`; the old
+  `?? { usd: 3, gb: 10 }` fallback is deleted and the null branch
+  credits nothing; `excessUsd` and `MIN_PACKAGE_USD` are gone
+  (grep returns nothing in `server/src` or `client/src`).
+- `client/src/App.tsx`: the "Exact packages only" box, claim
+  paragraph, Rules-list Payments bullet, and "What we do not
+  accept" bullet all say exact-only with no fallback wording.
+  Remaining "11.90" mentions are examples of amounts that credit
+  $0 — correct, not fallback copy. No "at least the package
+  price" / "package your payment covers" wording remains.
+- **Tests:** `node portal-tier-dust-tests.js` in the goal folder
+  reads **21 passed, 0 failed** (was 11/10 red per §18 — the 10
+  tier-fallback failures are now green).
+- **Typechecks:** `./node_modules/.bin/tsc --noEmit -p
+  server/tsconfig.json` and `-p client/tsconfig.json` both exit 0.
+- No portal files were hand-edited by this audit; read-only plus
+  the test/typecheck runs above.
+
+## 19.6 Findings
+
+**Critical: none. High: none. Medium: none. Low: none new.**
+
+No new findings of any severity in the R89 change set. The
+exactness check sits first in `mintForPayment` (before the pull,
+before hash consumption, before the weekly-limit check) and again
+in `gbForUsdc`, which is the single conversion point — the
+ordering is correct and the hash-reuse proof (R5-1c, 14/14) shows
+the failed-attempt path leaves no state behind.
+
+## 19.7 Notes / observations (not findings)
+
+- **N-R5-1 (documentation lag, now closed):** §18.5's "portal
+  edit still unapplied" was stale at the time of this audit — the
+  edit had been applied and verified 21/21 (§19.5). No action
+  needed; §18.5 is left unedited as history.
+- **N-R5-2 (accepted, unchanged):** the 1-micro-USDC tolerance in
+  the portal's `tierForAmountUsd` (`Math.abs(...) < 0.000001`)
+  is a float-dust guard, not a contract rule — the contract
+  compares exact integers, so $3 ± 0.000001 reverts on-chain
+  (proven R5-2c/d). The portal tolerance can only accept an
+  amount the contract then rejects; it cannot credit a
+  non-exact amount.
+- **N-R5-3 (carried over):** the off-chain daemon still chooses
+  the `buyer` parameter in `mintForPayment` (F11, open since
+  round 1) — a compromised daemon key could credit a different
+  approved wallet. Bounded by off-chain reconciliation; the
+  daemon-signed attestation follow-up is still outstanding.
+  Not an R89 issue.
+
+## 19.8 Carried-over opens (unchanged from §16.10 / §18.5)
+
+All §16.10 operational gates still stand: no server rented, no
+Polygon RPC key (R56) verified live, official USDC address still
+to be verified on Polygonscan before wiring, one-time wiring
+(`setMinter`/`setHook`, G1) to be verified before calling. The
+portal R89 gate from §18.5 is CLOSED (§19.5). Nothing is deployed,
+no mainnet, no real money, no real keys.
+
+## 19.9 What still blocks mainnet deployment
+
+1. Operational gates (§19.8): Contabo server, Alchemy/Infura
+   Polygon RPC key configured server-side, USDC address verified
+   on Polygonscan, one-time wiring verified, live operator field
+   test (publish payment address, a real $3 sale, worker
+   create/freeze/payout, kill-switch, daemon poll, real WireGuard
+   QR/scan, eSIM activation, MetaMask pay/sign in a real browser).
+2. The staged repo copy in `~/workspace/reddmule-wifi-repo/contracts/`
+   was re-synced to the R89 contracts plus this audit's
+   `test/round5-adversarial.js` and this AUDIT.md §19
+   (`diff -r` clean except `package.json`/`package-lock.json`,
+   which were never in the staged copy). NOT pushed to GitHub.
+   Do not deploy from the repo until the gates above clear.
+3. No mainnet-fork test, no gas measurement on mainnet, no audit
+   of the off-chain daemon beyond the portal logic tested here,
+   no formal verification — same as every prior round.
+

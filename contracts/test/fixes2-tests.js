@@ -41,6 +41,14 @@ async function main() {
     await (await usdc.connect(sg).approve(await access.getAddress(), amt)).wait();
     await (await access.connect(operator).mintForPayment(h, addr, amt, code)).wait();
   };
+  // R89 (picked 2026-12-30): exact packages only — $30 is not a
+  // package. Minting 100 GB in a week is three exact sales:
+  // $12 + $12 + $6 (40 + 40 + 20 GB).
+  const pay100 = async (sg, addr, base) => {
+    await pay(sg, addr, USDC(12), hash(base + "-a"));
+    await pay(sg, addr, USDC(12), hash(base + "-b"));
+    await pay(sg, addr, USDC(6), hash(base + "-c"));
+  };
 
   // ---- G1: wiring validation ----
   await reverts("G1a setMinter to MockUSDC reverts (not Access for this token)", token.connect(owner).setMinter(await usdc.getAddress()));
@@ -69,14 +77,14 @@ async function main() {
   check("G3b no GB minted and no record when hook is unwired", (await tokenU.balanceOf(A.victim)) === GB(0) && (await accessU.recordsLength()) === 0n);
 
   // ---- G2: per-channel weekly limits ----
-  // s1 mints 100 GB ($30, no code) in the main deployment.
-  await pay(s1, A.s1, USDC(30), hash("g2-fund"));
+  // s1 mints 100 GB (three exact sales $12+$12+$6, no code) in the main deployment.
+  await pay100(s1, A.s1, "g2-fund");
   check("G2a s1 minted 100 GB (weeklyMinted 100, weeklyReceived 0)", (await token.balanceOf(A.s1)) === GB(100) && (await access.weeklyMinted(A.s1, week)) === GB(100) && (await access.weeklyReceived(A.s1, week)) === GB(0));
   // s1 transfers 100 GB to s2: s2's received channel fills, mint channel untouched.
   await (await token.connect(s1).sendGB(A.s2, GB(100))).wait();
   check("G2b s2 received 100 GB (weeklyReceived 100, weeklyMinted 0)", (await token.balanceOf(A.s2)) === GB(100) && (await access.weeklyReceived(A.s2, week)) === GB(100) && (await access.weeklyMinted(A.s2, week)) === GB(0));
   // s2 mints 100 GB too: 200 GB total in the week, per-channel — allowed.
-  await pay(s2, A.s2, USDC(30), hash("g2-mint"));
+  await pay100(s2, A.s2, "g2-mint");
   check("G2c s2 mints 100 GB after receiving 100 GB — 200 GB total, per-channel allowed", (await token.balanceOf(A.s2)) === GB(200) && (await access.weeklyMinted(A.s2, week)) === GB(100));
   // 101st minted GB reverts: s2 is at the 100 GB mint cap.
   await (await usdc.connect(owner).mint(A.s2, USDC(3))).wait();
@@ -87,14 +95,14 @@ async function main() {
   // receiver limit, not an insufficient balance.)
   await reverts("G2e 101st received GB reverts (received channel at 100 GB)", token.connect(s2).sendGB(A.s2, GB(0.01)));
   // Unsolicited transfer does NOT block a victim's minting (F9 preserved).
-  await pay(s3, A.s3, USDC(30), hash("g2-fund3")); // s3: 100 GB minted
+  await pay100(s3, A.s3, "g2-fund3"); // s3: 100 GB minted
   await (await token.connect(s3).sendGB(A.victim, GB(100))).wait();
   check("G2f victim received 100 GB unsolicited", (await token.balanceOf(A.victim)) === GB(100));
   await pay(victim, A.victim, USDC(3), hash("g2-victim-mint"));
   check("G2g griefed victim can still mint $3 (F9 preserved under per-channel limits)", (await token.balanceOf(A.victim)) === GB(110));
   // Mint does not fill the received channel: victim minted 10 GB, can still receive 100 GB.
   // (victim already received 100 GB, so use a fresh wallet: friend receives after minting.)
-  await pay(friend, A.friend, USDC(30), hash("g2-friend-mint")); // friend: 100 GB minted
+  await pay100(friend, A.friend, "g2-friend-mint"); // friend: 100 GB minted
   check("G2h friend minted 100 GB, weeklyReceived still 0 (mint does not fill received channel)", (await access.weeklyReceived(A.friend, week)) === GB(0));
   await (await token.connect(s2).sendGB(A.friend, GB(1))).wait(); // s2 holds 200 GB
   check("G2i friend can still receive 1 GB after minting 100 GB (channels independent)", (await access.weeklyReceived(A.friend, week)) === GB(1) && (await token.balanceOf(A.friend)) === GB(101));

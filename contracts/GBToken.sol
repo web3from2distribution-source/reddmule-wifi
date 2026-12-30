@@ -19,10 +19,12 @@ pragma solidity ^0.8.24;
 ///   (mint() below mints Dust with dustForMint(): exact 10:1, rounded
 ///   UP to whole Dust — the bonus GB carries Dust too, so $12 + code
 ///   -> 44 GB + 5 Dust, NOT 4.4: the bonus 4 GB carries 1 Dust,
-///   rounded up from 0.4. Dust is minted in whole units only; a
-///   fractional-Dust mint (e.g. $3.50 -> 11.666 GB) likewise rounds up
-///   to the next whole Dust. Sends still move Dust at the exact 10:1
-///   ratio via dustForGb() — only the MINT rounds up.)
+///   rounded up from 0.4. Dust is minted in whole units only; the
+///   only fractional-Dust mint possible is the bonus case (44 GB ->
+///   5 Dust) — R89 (picked 2026-12-30) removed off-package mints,
+///   so a $3.50 -> 11.666 GB mint no longer exists. Sends still move
+///   Dust at the exact 10:1 ratio via dustForGb() — only the MINT
+///   rounds up.)
 ///   Dust moves automatically with GB on every send, at the same
 ///   10:1 ratio — a send reverts if the sender lacks the Dust for it.
 ///   Dust is sendable but NOT swappable or withdrawable: there is no
@@ -327,10 +329,11 @@ contract GBToken {
     /// 1 Dust, rounded up from 0.4. This is NOT a strict 10:1 on
     /// the bonus — the bonus Dust is rounded up to a whole Dust,
     /// deliberately ("just give the 5 instead of 4.4", user
-    /// 2026-12-29). Dust is minted in whole units only, so any
-    /// fractional-Dust mint rounds up the same way (e.g. a $3.50
-    /// mint of 11.666 GB mints 2 Dust, not 1.1666). Sends do NOT
-    /// use this — sendGB moves Dust at the exact ratio via
+    /// 2026-12-29). Dust is minted in whole units only; under R89
+    /// (picked 2026-12-30) only exact $3/$6/$12 packages mint, so
+    /// the bonus case (44 GB -> 5 Dust) is the only fractional-Dust
+    /// mint left — a $3.50 -> 11.666 GB mint no longer exists.
+    /// Sends do NOT use this — sendGB moves Dust at the exact ratio via
     /// dustForGb(), so a wallet that minted 44 GB + 5 Dust keeps
     /// 0.6 Dust after sending its full 44 GB balance.
     function dustForMint(uint256 gbAmount) public pure returns (uint256) {

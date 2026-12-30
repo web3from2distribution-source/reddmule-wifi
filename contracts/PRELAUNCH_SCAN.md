@@ -329,3 +329,37 @@ public contract address, not a secret. No values are reproduced here.)
 - **Still NOT done:** round-4 independent re-audit of this change set
   (required — H1 was a code change). No mainnet deployment. Nothing in
   this section makes the contracts deployable.
+
+## 11. R89 exact payments only — 2026-12-30 (AUDIT.md §18) (NOT audited, NOT deployable)
+
+- **R89 (picked 2026-12-30):** code accepts $3, $6, $12 exactly —
+  nothing more, nothing less, direct on the cent. Any other amount
+  credits $0. Supersedes R59's tier-fallback rule ($11.90 → $6 package
+  + $5.90 back, $13 → $12 package + $1 back): no fallback tier, no
+  excess to refund, no manual send-back. In the pull model the mint
+  only pulls the exact package amount, so excess USDC never leaves the
+  customer's wallet. `mintForPayment` requires exactness before pulling
+  USDC or consuming the payment hash; `gbForUsdc()` reverts on
+  non-exact amounts (no proportional minting — $3.50 → 11.666 GB no
+  longer exists); `MIN_BUY_MICRO_USDC` (>= $3) removed. Price locked
+  $0.30/GB (R88), Dust ratios unchanged ($3→10+1, $6→20+2, $12→40+4,
+  $12+code→44+5 Dust).
+- **Verification of this change set:** compile solc 0.8.24 clean, zero
+  warnings/errors; tests 453/453, 0 failed (run-tests 54/54,
+  audit-adversarial 46/46, reaudit-adversarial 52/52, fixes2-tests
+  29/29, r70-r87-tests 50/50, round3-adversarial 92/92,
+  round4-adversarial 83/83, r89-exact-payments 47/47 — new suite
+  proving the twelve non-exact amounts revert with $0 credited /
+  $0 pulled, the hash surviving a failed attempt, and exact packages
+  still minting correctly); Slither 0.11.6 — 5 informational only,
+  no NEW findings — see AUDIT.md §18 for the final numbers.
+  **The portal apps were NOT edited** — the R59 tier-fallback copy
+  and `tierForAmountUsd` fallback are still live in the portal; exact
+  edit spec in `R89_PORTAL_EDIT_SPEC.md` (goal folder), to be applied
+  via artifact.edit. `portal-tier-dust-tests.js` updated to R89
+  (21 cases) and currently 11 passed, 10 failed against the unedited
+  portal — the expected red state; must read 21/21 after the edit.
+- **Still NOT done:** round-5 independent re-audit of this change set
+  (required — R89 was a code change) plus the pending portal edit.
+  No mainnet deployment. Nothing in this section makes the contracts
+  deployable.

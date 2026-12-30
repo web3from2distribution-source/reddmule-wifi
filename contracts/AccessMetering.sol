@@ -17,7 +17,8 @@ import "./GBToken.sol";
 ///      No USDC moves yet, and no USDC is ever pushed to this
 ///      contract by the customer.
 ///   2. The operator daemon verifies off-chain (R37/R57): the
-///      buyer wallet, the package amount (>= $3), the worker code
+///      buyer wallet, the package amount (exactly $3, $6 or $12 —
+///      R89, picked 2026-12-30), the worker code
 ///      if any, and that the buyer has approved this contract for
 ///      that amount. The mint transaction itself IS the payment.
 ///      Audit G9 (FIXED 2026-12-29, R57): the daemon must wait
@@ -36,7 +37,8 @@ import "./GBToken.sol";
 ///      attacker, not the buyer, and an invented hash cannot mint
 ///      without real USDC from the named buyer. The contract also
 ///      enforces: hash never used before (one hash = one credit,
-///      forever — R38/R54, replay reverts), amount >= $3, buyer
+///      forever — R38/R54, replay reverts), amount is exactly $3,
+///      $6 or $12 (R89), buyer
 ///      not banned, and the 100 GB/week per-wallet mint limit
 ///      (including the +10% bonus) is not exceeded.
 ///      PAYMENT HASH NOTE: the hash is NOT a Polygon transaction
@@ -209,8 +211,19 @@ contract AccessMetering is ITransferHook {
     /// §15, round-3 finding H1). Changing the price later means
     /// deploying a new contract.
     uint256 public constant PRICE_PER_GB_MICRO_USDC = 300_000;
-    /// @notice Smallest mintable payment: $3 = 10 GB (R58 draft: >= package price).
-    uint256 public constant MIN_BUY_MICRO_USDC = 3_000_000;
+    /// @notice Exact package amounts (R89, picked 2026-12-30): the
+    /// ONLY USDC amounts mintForPayment accepts — $3, $6, $12,
+    /// direct on the cent. Any other amount reverts and credits $0.
+    /// Supersedes R59's tier-fallback rule ($11.90 -> $6 package +
+    /// $5.90 back, $13 -> $12 package + $1 back): there is no
+    /// fallback tier and no excess to refund — in the pull model
+    /// the mint only pulls the exact package amount, so excess
+    /// USDC never leaves the customer's wallet. (R59's
+    /// MIN_BUY_MICRO_USDC >= $3 minimum is removed: ">= $3" is
+    /// no longer the rule, exactness is.)
+    uint256 public constant PACKAGE_3_MICRO_USDC = 3_000_000;
+    uint256 public constant PACKAGE_6_MICRO_USDC = 6_000_000;
+    uint256 public constant PACKAGE_12_MICRO_USDC = 12_000_000;
     /// @notice Commission: 15% of revenue, no cap (R25 A, R26 C).
     uint256 public constant COMMISSION_BPS = 1500;
     /// @notice Worker-code bonus GB: +10% on every package (R27 B, R29 D).
@@ -386,8 +399,26 @@ contract AccessMetering is ITransferHook {
     /// mint price, before bonus. $3 -> 10 GB, $6 -> 20 GB,
     /// $12 -> 40 GB — always, because the price cannot change.
     /// Pure: the price is a compile-time constant (R88).
+    /// R89 (picked 2026-12-30): EXACT PACKAGES ONLY — this
+    /// reverts for any amount that is not exactly $3, $6 or $12.
+    /// There is no proportional minting ($3.50 -> 11.666 GB no
+    /// longer exists) and no tier fallback ($11.90 no longer
+    /// credits the $6 package). The exactness check lives here
+    /// so every mint path that converts USDC to GB inherits it;
+    /// mintForPayment checks it again before pulling USDC.
     function gbForUsdc(uint256 usdcAmount) public pure returns (uint256) {
+        require(isExactPackageAmount(usdcAmount), "not an exact package amount ($3/$6/$12 only)");
         return (usdcAmount * 1e18) / PRICE_PER_GB_MICRO_USDC;
+    }
+
+    /// @notice True only for the exact package amounts $3, $6,
+    /// $12 (R89). Anything else — $2.99, $3.01, $5.90, $11.90,
+    /// $12.01, $13, $30 — returns false and reverts in
+    /// mintForPayment / gbForUsdc, crediting $0 and pulling $0.
+    function isExactPackageAmount(uint256 usdcAmount) public pure returns (bool) {
+        return usdcAmount == PACKAGE_3_MICRO_USDC ||
+            usdcAmount == PACKAGE_6_MICRO_USDC ||
+            usdcAmount == PACKAGE_12_MICRO_USDC;
     }
 
     function currentWeek() public view returns (uint256) {
@@ -412,7 +443,7 @@ contract AccessMetering is ITransferHook {
 
     /// @notice Credit GB for a USDC payment — PULL MODEL (audit F1/F2).
     /// Called by the operator AFTER off-chain verification (R37/R57):
-    /// buyer wallet, package amount >= $3, worker code if any, and
+    /// buyer wallet, package amount exactly $3, $6 or $12 (R89), worker code if any, and
     /// that the buyer has approved this contract for that amount.
     /// The contract PULLS the USDC from the buyer with transferFrom,
     /// so sender + amount + token are bound on-chain. An invented
@@ -437,7 +468,16 @@ contract AccessMetering is ITransferHook {
         require(!paymentHashUsed[paymentHash], "payment hash already used");
         require(buyer != address(0), "buyer is zero address");
         require(!banned[buyer], "buyer is banned");
-        require(usdcAmount >= MIN_BUY_MICRO_USDC, "below $3 minimum");
+        // R89 (picked 2026-12-30): EXACT PACKAGES ONLY. $3, $6 or
+        // $12, direct on the cent — nothing more, nothing less.
+        // Any other amount reverts here, before any USDC is pulled
+        // and before the payment hash is consumed, so a failed
+        // attempt credits $0, pulls $0, and the hash stays usable
+        // for a later exact-amount attempt. Supersedes R59's
+        // tier fallback ($11.90 -> $6 package + $5.90 back, $13 ->
+        // $12 package + $1 back): no fallback tier, no excess to
+        // refund, no manual send-back by the operator.
+        require(isExactPackageAmount(usdcAmount), "not an exact package amount ($3/$6/$12 only)");
 
         uint256 gbAmount = gbForUsdc(usdcAmount);
         require(gbAmount > 0, "GB amount is zero");

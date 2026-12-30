@@ -68,6 +68,14 @@ async function main() {
     await (await usdc.connect(signer).approve(await access.getAddress(), amt)).wait();
     await (await access.connect(S.operator).mintForPayment(h, addr, amt, code, { gasLimit: 1000000 })).wait();
   };
+  // R89 (picked 2026-12-30): exact packages only — $30 is not a
+  // package. Minting 100 GB in a week is three exact sales:
+  // $12 + $12 + $6 (40 + 40 + 20 GB).
+  const pay100 = async (signer, addr, base) => {
+    await pay(signer, addr, USDC(12), hash(base + "-a"));
+    await pay(signer, addr, USDC(12), hash(base + "-b"));
+    await pay(signer, addr, USDC(6), hash(base + "-c"));
+  };
   const bal = (a) => token.balanceOf(a);
   const dust = (a) => token.dustBalanceOf(a);
   const price = () => access.PRICE_PER_GB_MICRO_USDC();
@@ -151,9 +159,10 @@ async function main() {
   await reverts("B3e non-owner cannot sweepUsdc", access.connect(S.stranger).sweepUsdc());
 
   // ---------- C. Locked-price mint math ----------
-  check("C1 gbForUsdc pure math: $3->10, $6->20, $12->40, $30->100",
+  check("C1 gbForUsdc exact packages: $3->10, $6->20, $12->40 (R89: no $30, no proportional)",
     (await access.gbForUsdc(USDC(3))) === GB(10) && (await access.gbForUsdc(USDC(6))) === GB(20) &&
-    (await access.gbForUsdc(USDC(12))) === GB(40) && (await access.gbForUsdc(USDC(30))) === GB(100));
+    (await access.gbForUsdc(USDC(12))) === GB(40));
+  await reverts("C1b gbForUsdc($30) reverts (R89: not an exact package)", access.gbForUsdc(USDC(30)));
   await pay(S.buyer, A.buyer, USDC(3), hash("r4-c1"));
   check("C2 $3 mint -> 10 GB + 1 Dust", (await bal(A.buyer)) === GB(10) && (await dust(A.buyer)) === GB(1));
   await pay(S.friend, A.friend, USDC(6), hash("r4-c2"));
@@ -177,10 +186,17 @@ async function main() {
   // the smallest mintable amount is $3 = 10 GB = 1 Dust.
   check("D4 smallest mintable $3 mints >= 1 Dust (edge unreachable in practice)",
     (await dust(A.buyer)) === GB(1));
-  // Off-package $3.50: 11.666... GB + 2 Dust, exactly as §15.2 records (+71%).
-  await pay(S.fresh, A.fresh, USDC(3.5), hash("r4-d5"));
-  check("D5 $3.50 off-package mint -> 11.666... GB + 2 Dust (rounding up, as recorded)",
-    (await bal(A.fresh)) === 11666666666666666666n && (await dust(A.fresh)) === GB(2));
+  // Off-package $3.50: R89 REMOVED this — the §15.2 case (11.666... GB
+  // + 2 Dust) can no longer be produced by any mint. It reverts now,
+  // credits $0, and pulls $0.
+  await reverts("D5 $3.50 off-package mint reverts (R89: exact $3/$6/$12 only — the §15.2 case is gone)",
+    (async () => {
+      await (await usdc.connect(S.owner).mint(A.fresh, USDC(3.5))).wait();
+      await (await usdc.connect(S.fresh).approve(await access.getAddress(), USDC(3.5))).wait();
+      return access.connect(S.operator).mintForPayment(hash("r4-d5"), A.fresh, USDC(3.5), ZERO32, { gasLimit: 1000000 });
+    })());
+  check("D5b fresh holds 0 GB / 0 Dust after the rejected $3.50 mint (credits $0)",
+    (await bal(A.fresh)) === 0n && (await dust(A.fresh)) === 0n);
   check("D6 dustForGb (send ratio) stays exact 10:1, not rounded: 2.5 GB -> 0.25 Dust",
     (await token.dustForGb(GB(2.5))) === GB(0.25));
   // H2's price-move proofs are impossible now: no price to move, so no
@@ -224,9 +240,9 @@ async function main() {
   check("F1a Access USDC balance is 0 after every mint (pull split out in-tx)",
     (await usdc.balanceOf(await access.getAddress())) === 0n);
   // Sequential sales with no top-up, no Access funding: already proven by
-  // C2–C5 + D5 (five buyers, five separate pulls, all succeeded).
-  check("F1b five sequential pulls all credited, revenue received every cent",
-    (await usdc.balanceOf(A.revenue)) === USDC(3 + 6 + 12 + 10.2 + 3.5));
+  // C2–C5 (four buyers, four separate pulls, all succeeded).
+  check("F1b four sequential pulls all credited, revenue received every cent",
+    (await usdc.balanceOf(A.revenue)) === USDC(3 + 6 + 12 + 10.2));
   await reverts("F1c mint with no buyer approval reverts (pull fails)",
     access.connect(S.operator).mintForPayment(hash("r4-f1c"), A.buyer, USDC(3), ZERO32, { gasLimit: 1000000 }));
   await reverts("F1d replay of a used payment hash reverts (one hash = one credit)",
@@ -249,8 +265,8 @@ async function main() {
   // ---------- H. F4 burn caps + 0.1 GB cutoff regression ----------
   // recv: mint 100 GB, sender: mint 100 GB, sender sends 100 to recv
   // (also sets up the G2 test below).
-  await pay(S.recv, A.recv, USDC(30), hash("r4-h0"));
-  await pay(S.sender, A.sender, USDC(30), hash("r4-h1"));
+  await pay100(S.recv, A.recv, "r4-h0");
+  await pay100(S.sender, A.sender, "r4-h1");
   await (await token.connect(S.sender).sendGB(A.recv, GB(100))).wait();
   check("H0 recv holds 200 GB (100 minted + 100 received) before burn-cap test",
     (await bal(A.recv)) === GB(200));
