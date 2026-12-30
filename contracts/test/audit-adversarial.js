@@ -34,7 +34,7 @@ async function main() {
   const codeHash = hash("12345"), code2 = hash("99999");
 
   const usdc = await deploy("MockUSDC_sol_MockUSDC.abi", "MockUSDC_sol_MockUSDC.bin", owner, []);
-  const token = await deploy("GBToken_sol_GBToken.abi", "GBToken_sol_GBToken.bin", owner, [A.owner]);
+  const token = await deploy("ReddmuleToken_sol_ReddmuleToken.abi", "ReddmuleToken_sol_ReddmuleToken.bin", owner, [A.owner]);
   const access = await deploy("AccessMetering_sol_AccessMetering.abi", "AccessMetering_sol_AccessMetering.bin", owner, [await usdc.getAddress(), await token.getAddress(), A.operator, A.revenue]);
   // Pull-model payment: buyer holds USDC and approves Access, operator mints.
   const pay = async (buyerSigner, buyerAddr, amt, h, code = ZERO32, acc = access, u = usdc) => {
@@ -71,7 +71,7 @@ async function main() {
   // Pull model: each mint pulls $12 from the operator and splits $12 back
   // to revenue=operator. Both sequential mints must now SUCCEED (F1 fixed).
   const usdc2 = await deploy("MockUSDC_sol_MockUSDC.abi", "MockUSDC_sol_MockUSDC.bin", owner, []);
-  const token2 = await deploy("GBToken_sol_GBToken.abi", "GBToken_sol_GBToken.bin", owner, [A.owner]);
+  const token2 = await deploy("ReddmuleToken_sol_ReddmuleToken.abi", "ReddmuleToken_sol_ReddmuleToken.bin", owner, [A.owner]);
   const access2 = await deploy("AccessMetering_sol_AccessMetering.abi", "AccessMetering_sol_AccessMetering.bin", owner, [await usdc2.getAddress(), await token2.getAddress(), A.operator, A.operator]); // revenue = operator
   await (await token2.connect(owner).setMinter(await access2.getAddress())).wait();
   await (await token2.connect(owner).setHook(await access2.getAddress())).wait();
@@ -206,7 +206,7 @@ async function main() {
   check("A21 sequential sales $3/$3/$12 all succeed with no top-ups (F1 fixed)", (await token.balanceOf(A.attacker)) === GB(10) && (await token.balanceOf(A.worker2)) === GB(108 + 10) && (await token.balanceOf(A.friend)) === GB(7 + 40));
 
   // A22: one-time wiring rejects an EOA minter/hook (F10) — fresh unwired token
-  const token3 = await deploy("GBToken_sol_GBToken.abi", "GBToken_sol_GBToken.bin", owner, [A.owner]);
+  const token3 = await deploy("ReddmuleToken_sol_ReddmuleToken.abi", "ReddmuleToken_sol_ReddmuleToken.bin", owner, [A.owner]);
   await reverts("A22 setMinter to an EOA reverts (F10, code-length check)", token3.connect(owner).setMinter(A.owner));
   await reverts("A22b setHook to an EOA reverts (F10)", token3.connect(owner).setHook(A.owner));
   check("A22c unwired token minter is still address(0)", (await token3.minter()) === ethers.ZeroAddress);

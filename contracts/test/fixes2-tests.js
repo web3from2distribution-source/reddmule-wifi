@@ -33,7 +33,7 @@ async function main() {
   const codeHash = hash("12345");
 
   const usdc = await deploy("MockUSDC_sol_MockUSDC.abi", "MockUSDC_sol_MockUSDC.bin", owner, []);
-  const token = await deploy("GBToken_sol_GBToken.abi", "GBToken_sol_GBToken.bin", owner, [A.owner]);
+  const token = await deploy("ReddmuleToken_sol_ReddmuleToken.abi", "ReddmuleToken_sol_ReddmuleToken.bin", owner, [A.owner]);
   const access = await deploy("AccessMetering_sol_AccessMetering.abi", "AccessMetering_sol_AccessMetering.bin", owner, [await usdc.getAddress(), await token.getAddress(), A.operator, A.revenue]);
   const week = await access.currentWeek();
   const pay = async (sg, addr, amt, h, code = ZERO32) => {
@@ -61,14 +61,14 @@ async function main() {
   await reverts("G1f second setMinter reverts (one-time wiring)", token.connect(owner).setMinter(await access.getAddress()));
   await reverts("G1g second setHook reverts (one-time wiring)", token.connect(owner).setHook(await access.getAddress()));
   // Wiring to a DIFFERENT Access contract (for a different token) must also revert.
-  const tokenX = await deploy("GBToken_sol_GBToken.abi", "GBToken_sol_GBToken.bin", owner, [A.owner]);
+  const tokenX = await deploy("ReddmuleToken_sol_ReddmuleToken.abi", "ReddmuleToken_sol_ReddmuleToken.bin", owner, [A.owner]);
   await reverts("G1h setMinter to an Access wired to a DIFFERENT token reverts", tokenX.connect(owner).setMinter(await access.getAddress()));
   check("G1i tokenX minter still address(0) after cross-token wiring attempt", (await tokenX.minter()) === ethers.ZeroAddress);
 
   await (await access.connect(owner).registerWorker(codeHash, A.worker)).wait();
 
   // ---- G3: hook unwired fails closed (fresh pair, minter wired, hook not) ----
-  const tokenU = await deploy("GBToken_sol_GBToken.abi", "GBToken_sol_GBToken.bin", owner, [A.owner]);
+  const tokenU = await deploy("ReddmuleToken_sol_ReddmuleToken.abi", "ReddmuleToken_sol_ReddmuleToken.bin", owner, [A.owner]);
   const accessU = await deploy("AccessMetering_sol_AccessMetering.abi", "AccessMetering_sol_AccessMetering.bin", owner, [await usdc.getAddress(), await tokenU.getAddress(), A.operator, A.revenue]);
   await (await tokenU.connect(owner).setMinter(await accessU.getAddress())).wait();
   await (await usdc.connect(owner).mint(A.victim, USDC(3))).wait();
@@ -118,7 +118,7 @@ async function main() {
   // ---- G5: constructor validation ----
   let wrongTokenDeployed = false;
   try { await deploy("AccessMetering_sol_AccessMetering.abi", "AccessMetering_sol_AccessMetering.bin", owner, [await usdc.getAddress(), await usdc.getAddress(), A.operator, A.revenue]); wrongTokenDeployed = true; } catch (e) { wrongTokenDeployed = false; }
-  check("G5a constructor with MockUSDC as token_ reverts (not a GBToken)", !wrongTokenDeployed);
+  check("G5a constructor with MockUSDC as token_ reverts (not a ReddmuleToken)", !wrongTokenDeployed);
   check("G5b usdcIsOfficial() is false for MockUSDC (mainnet gate must assert true)", (await access.usdcIsOfficial()) === false);
 
   // ---- G7: worker / revenue guards ----

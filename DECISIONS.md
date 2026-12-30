@@ -445,6 +445,7 @@ Added at the user's request 2026-12-28: "add all the new decisions as rulings." 
 - C) No smart contract: transferable GB is tracked off-chain only, in the portal ledger.
 - My recommendation: A for v2. B separates money from access logic, so a bug in access cannot mint fake GB, but it is 2 audits and 2 deployments. C is v1 (Ruling 10 = C) and cannot prove transfer / burn on-chain.
 - Ruling: **B — 2 contracts, picked 2026-12-28. Contract 1: GB Token (ERC-20, mint / transfer / burn only). Contract 2: Access / Metering — watches the token, tells the WireGuard server to let a wallet in, tracks use, handles worker codes / commission splits, and calls burn on Contract 1.**
+- Note 2026-12-30 (rename, wording only — the ruling itself is unchanged): Contract 1 was renamed from "GB Token" / `GBToken` ("Reddmule Wi-Fi GB" / "RMGB") to "Reddmule Token" / `ReddmuleToken` ("Reddmule Token" / "RDM"). File `GBToken.sol` → `ReddmuleToken.sol`. No logic changed; see `contracts/AUDIT.md` §20.
 
 ## Conflicts found implementing R1–R55 — added 2026-12-28 (Rulings 56–73)
 

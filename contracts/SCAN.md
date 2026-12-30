@@ -36,15 +36,34 @@ complete finding list (5 results).
 ## Re-run 2026-12-30 — R89 exact payments only (AUDIT.md §18)
 
 - Slither 0.11.6, solc 0.8.24 (solc-select), 102 detectors.
-  `AccessMetering.sol` (+ `GBToken.sol` via import): **5 results, all
+  `AccessMetering.sol` (+ `ReddmuleToken.sol` via import): **5 results, all
   Informational — identical to the FIXES-2 / Dust / round-4 runs. No
   high, medium, or low findings. No NEW findings:** timestamp (×2,
   weekly window — F20, accepted), low-level-calls (×2,
   `_safeTransfer`/`_safeTransferFrom` — F21, deliberate),
   incorrect-equality (×1, pre-existing `data.length == 0` check).
-  `GBToken.sol` standalone: **0 results.**
+  `ReddmuleToken.sol` standalone: **0 results.**
 - Slither does not catch the R89 logic (exact-package enforcement,
   tier-fallback removal) — that is covered by the 453-check test run
   (including the new 47-check `test/r89-exact-payments.js`), not by
   this scan. The portal R89 edit is still pending; Slither does not
   cover the portal at all.
+
+## Re-run 2026-12-30 — Rename GBToken → ReddmuleToken (AUDIT.md §20)
+
+- Slither 0.11.6, solc 0.8.24 static binary, 102 detectors.
+  `AccessMetering.sol` (+ `ReddmuleToken.sol` via import): **5 results, all
+  Informational — identical to the FIXES-2 / Dust / round-4 / R89 runs. No
+  high, medium, or low findings. No NEW findings:** timestamp (×2,
+  weekly window — F20, accepted), low-level-calls (×2,
+  `_safeTransfer`/`_safeTransferFrom` — F21, deliberate),
+  incorrect-equality (×1, pre-existing `data.length == 0` check).
+  `ReddmuleToken.sol` standalone: **0 results.**
+- Wording-only rename (contract `GBToken` → `ReddmuleToken`, ERC-20 name
+  "Reddmule Wi-Fi GB" → "Reddmule Token", symbol "RMGB" → "RDM"; file
+  `GBToken.sol` → `ReddmuleToken.sol`; `IGBTokenCheck` →
+  `IReddmuleTokenCheck`). No logic changed: price, Dust ratios, burn
+  caps, G2 limits, sendGB-only transfers untouched. Verified by the
+  540-check test run (453 fixer + 87 round-5, all passing, same counts
+  as before the rename) and a live Ganache check that `name()` returns
+  "Reddmule Token" and `symbol()` returns "RDM".

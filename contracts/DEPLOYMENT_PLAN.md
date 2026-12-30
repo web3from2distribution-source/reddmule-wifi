@@ -53,7 +53,7 @@ Two contracts (R55 B, 2 contracts):
 
 | Contract | File | Role |
 |---|---|---|
-| 1. GB Token | `GBToken.sol` | ERC-20, 1 token = 1 GB, 18 decimals. Mint / transfer / burn only. Only Access/Metering can mint or burn-for-usage. |
+| 1. Reddmule Token | `ReddmuleToken.sol` | ERC-20, 1 token = 1 GB, 18 decimals. Mint / transfer / burn only. Only Access/Metering can mint or burn-for-usage. |
 | 2. Access / Metering | `AccessMetering.sol` | Watches the token, credits GB on a verified USDC payment, splits commission, checks transfers, burns metered usage. Metering itself stays off-chain (60-second daemon). |
 
 Pricing in the draft: mint price LOCKED at **$0.30/GB forever**
@@ -87,7 +87,7 @@ is ONLY the G2=A receiver weekly-limit check (100 GB received/week),
 enforced by the `weeklyReceived` tracker — the per-channel limits are
 enforced by the separate `weeklyMinted` / `weeklyReceived` trackers,
 not by any gate. See "Changes 2026-12-29 — Dust fixes" below.
-Sends go ONLY through `GBToken.sendGB()` (R87): direct `transfer()` /
+Sends go ONLY through `ReddmuleToken.sendGB()` (R87): direct `transfer()` /
 `transferFrom()` / `approve()` revert, and every send moves Reddmule
 Dust at 10:1 or reverts. GB/Dust are sendable but NOT swappable or
 withdrawable: no DEX swap, no approve to another contract, no cash-out
@@ -120,24 +120,24 @@ deployment is the pilot deployment. Do not open it to public sales.
 
 1. **Fund the deployer wallet** with real POL for gas (mainnet, chain 137).
    Confirm the wallet is on Polygon Mainnet, chain 137, before deploying.
-2. **Deploy GBToken** with constructor arg `owner_` = deployer wallet.
+2. **Deploy ReddmuleToken** with constructor arg `owner_` = deployer wallet.
    Record its address.
 3. **Deploy AccessMetering** with constructor args, in order:
    `usdcToken` = `0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359` (official
    Polygon USDC, mainnet — correct address, see the correction above),
-   `token_` = GBToken address from step 2,
+   `token_` = ReddmuleToken address from step 2,
    `operator_` = daemon wallet, `revenueWallet_` = revenue wallet.
    Record its address. The constructor now reverts if `token_` is
-   not a GBToken (audit G5) — a wrong-token deployment fails here,
+   not a ReddmuleToken (audit G5) — a wrong-token deployment fails here,
    loudly, instead of at first mint.
 4. **Wire the two contracts together** (deployer calls, owner-only):
-   - `GBToken.setMinter(AccessMetering address)`
-   - `GBToken.setHook(AccessMetering address)`
+   - `ReddmuleToken.setMinter(AccessMetering address)`
+   - `ReddmuleToken.setHook(AccessMetering address)`
    Until step 4 is done, nothing can mint. **BLOCKING GATE — do not
    proceed to any sale until ALL of these pass on-chain:**
-   - `GBToken.minter()` == Access address AND `GBToken.hook()` ==
+   - `ReddmuleToken.minter()` == Access address AND `ReddmuleToken.hook()` ==
      Access address;
-   - `AccessMetering.token()` == GBToken address;
+   - `AccessMetering.token()` == ReddmuleToken address;
    - `AccessMetering.usdcIsOfficial()` == true (the USDC is the
      official Polygon USDC, audit G5).
    The contracts now validate wiring themselves (audit G1: a
@@ -235,7 +235,7 @@ deployment is the pilot deployment. Do not open it to public sales.
 
 - **Compile:** solc 0.8.24, optimizer on, 200 runs — clean, zero warnings,
   zero errors. ABIs/binaries in `build/`. Re-run:
-  `npx solcjs --bin --abi --optimize --optimize-runs 200 -o build GBToken.sol AccessMetering.sol MockUSDC.sol`
+  `npx solcjs --bin --abi --optimize --optimize-runs 200 -o build ReddmuleToken.sol AccessMetering.sol MockUSDC.sol`
 - **Unit tests (after the 2026-12-29 audit fixes):** `node test/run-tests.js`
   on local Ganache — **48 passed, 0 failed.** Covers: sequential sales
   ($3, $3, $12 with no top-ups — the F1 proof), $12 mint = 40 GB, $12 +
@@ -295,7 +295,7 @@ deployment is the pilot deployment. Do not open it to public sales.
 
 ## Changes 2026-12-29 — R70-B / R87 / G2-A (NOT covered by any audit)
 
-What changed, in `GBToken.sol` / `AccessMetering.sol` / `test/`:
+What changed, in `ReddmuleToken.sol` / `AccessMetering.sol` / `test/`:
 
 - **R70 B alone:** NatSpec corrected everywhere (was wrongly "B + C").
   Transfer burns attribution (unchanged behaviour — already implemented).
@@ -314,7 +314,7 @@ What changed, in `GBToken.sol` / `AccessMetering.sol` / `test/`:
 - **R70 freeze A:** confirmed — no operator freeze function exists in
   either contract (grep 2026-12-29; only `freezeWorker`, which freezes
   a worker *code*, not a balance).
-- **R87 Reddmule Dust:** new second balance on GBToken (`dustBalanceOf`,
+- **R87 Reddmule Dust:** new second balance on ReddmuleToken (`dustBalanceOf`,
   `totalDustSupply`, `dustName = "Reddmule Dust"`, `dustSymbol = "RDUST"`,
   `dustForGb()`). `mint()` mints Dust together with the GB, rounded UP
   to whole Dust (`dustForMint()` — $12 + code → 44 GB + 5 Dust, NOT 4.4;
@@ -351,10 +351,10 @@ What changed, in `GBToken.sol` / `AccessMetering.sol` / `test/`:
 
 ## Changes 2026-12-29 — Dust fixes, Fixes 1–3 (NOT covered by any audit)
 
-What changed, in `GBToken.sol` / `AccessMetering.sol` / `test/` and in
+What changed, in `ReddmuleToken.sol` / `AccessMetering.sol` / `test/` and in
 the customer portal (`server/src/actions.ts`):
 
-- **Fix 1 — Dust on bonus GB: 5 Dust, not 4.4.** New `GBToken.dustForMint()`
+- **Fix 1 — Dust on bonus GB: 5 Dust, not 4.4.** New `ReddmuleToken.dustForMint()`
   (exact 10:1, rounded UP to whole Dust): $3 → 10 GB + 1 Dust, $6 → 20 + 2,
   $12 → 40 + 4, $12 + code → 44 GB + 5 Dust. The bonus 4 GB carries
   1 Dust, rounded up from 0.4 — this is NOT a strict 10:1 on the bonus,
@@ -473,7 +473,7 @@ confirms the implemented behaviour.**
   means deploying a new contract. Dust minted per dollar is fixed too
   (Dust is 10:1 on GB minted).
 - **Operator freeze: A — no freeze.** There is no freeze function on
-  GBToken or AccessMetering (verified by grep 2026-12-29). `freezeWorker`
+  ReddmuleToken or AccessMetering (verified by grep 2026-12-29). `freezeWorker`
   freezes a *worker code*, not a token balance — different thing.
   Banned wallets are blocked from buying and from access, but since
   Fix 3 (2026-12-29) they are NOT blocked from sending/receiving —
@@ -496,7 +496,7 @@ confirms the implemented behaviour.**
   ($3 → 10 GB + 1 Dust, $6 → 20 + 2, $12 → 40 + 4; bonus GB included,
   rounded UP to whole Dust: $12 + code → 44 GB + 5 Dust, NOT 4.4 —
   the bonus 4 GB carries 1 Dust, rounded up from 0.4; Fix 1,
-  2026-12-29). Two balances, one contract (GBToken
+  2026-12-29). Two balances, one contract (ReddmuleToken
   holds `balanceOf` and `dustBalanceOf`). Sends ONLY through
   `sendGB()` at 10:1 — direct `transfer()` / `transferFrom()` /
   `approve()` revert. Sendable but NOT swappable or withdrawable: no DEX

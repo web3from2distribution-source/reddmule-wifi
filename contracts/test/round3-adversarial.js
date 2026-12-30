@@ -49,7 +49,7 @@ async function main() {
     const c = await f.deploy(...args); await c.waitForDeployment(); return c;
   };
   const usdc = await deploy("MockUSDC_sol_MockUSDC.abi", "MockUSDC_sol_MockUSDC.bin", S.owner, []);
-  const token = await deploy("GBToken_sol_GBToken.abi", "GBToken_sol_GBToken.bin", S.owner, [A.owner]);
+  const token = await deploy("ReddmuleToken_sol_ReddmuleToken.abi", "ReddmuleToken_sol_ReddmuleToken.bin", S.owner, [A.owner]);
   const access = await deploy("AccessMetering_sol_AccessMetering.abi", "AccessMetering_sol_AccessMetering.bin",
     S.owner, [await usdc.getAddress(), await token.getAddress(), A.operator, A.revenue]);
   await (await token.connect(S.owner).setMinter(await access.getAddress())).wait();
@@ -77,7 +77,7 @@ async function main() {
   };
   const bal = (a) => token.balanceOf(a);
   const dust = (a) => token.dustBalanceOf(a);
-  // Dust invariant claimed in GBToken header: dust >= floor(balance/10)
+  // Dust invariant claimed in ReddmuleToken header: dust >= floor(balance/10)
   const invariantHolds = async (addr) => {
     const b = await bal(addr); const d = await dust(addr);
     return d >= b / 10n;
@@ -254,7 +254,7 @@ async function main() {
   await reverts("O2a setMinter second call reverts (one-time)", token.connect(S.owner).setMinter(await access.getAddress()));
   await reverts("O2b setHook second call reverts (one-time)", token.connect(S.owner).setHook(await access.getAddress()));
   // cross-token wiring: deploy a second token + access, try to wire token1 to access2
-  const token2 = await deploy("GBToken_sol_GBToken.abi", "GBToken_sol_GBToken.bin", S.owner, [A.owner]);
+  const token2 = await deploy("ReddmuleToken_sol_ReddmuleToken.abi", "ReddmuleToken_sol_ReddmuleToken.bin", S.owner, [A.owner]);
   const access2 = await deploy("AccessMetering_sol_AccessMetering.abi", "AccessMetering_sol_AccessMetering.bin",
     S.owner, [await usdc.getAddress(), await token2.getAddress(), A.operator, A.revenue]);
   await reverts("O2c setMinter to Access wired to a DIFFERENT token reverts (G1)",
@@ -331,7 +331,7 @@ async function main() {
   for (const a of allAddrs) if (!(await invariantHolds(a))) invOk = false;
   check("Z2 Dust invariant (dust >= floor(balance/10)) holds for EVERY wallet at end of run", invOk);
   check("Z3 no freeze function exists in either ABI",
-    !abi("GBToken_sol_GBToken.abi").some((e) => e.name && /freeze/i.test(e.name) && e.type === "function")
+    !abi("ReddmuleToken_sol_ReddmuleToken.abi").some((e) => e.name && /freeze/i.test(e.name) && e.type === "function")
     && !abi("AccessMetering_sol_AccessMetering.abi").some((e) => e.name === "freeze" || e.name === "freezeBalance"));
   check("Z4 official USDC constant is the corrected 40-hex address",
     (await access.OFFICIAL_USDC()) === "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359");

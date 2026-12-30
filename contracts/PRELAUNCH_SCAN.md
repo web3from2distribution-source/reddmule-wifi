@@ -26,7 +26,7 @@ low-tier pilot below are not skipped.
   R70 is recorded as picked 2026-12-29 (B + C). **CORRECTED 2026-12-29
   (see §8): B + C was never picked; the real pick is B alone, mint B,
   freeze A.**
-- `contracts/GBToken.sol`, `contracts/AccessMetering.sol` — comments/NatSpec
+- `contracts/ReddmuleToken.sol`, `contracts/AccessMetering.sol` — comments/NatSpec
   updated to mainnet-only; R70 references updated from "UNPICKED / draft
   assumption" to "picked 2026-12-29: B + C". **No contract logic changed.**
   (That "B + C" record was itself wrong — corrected 2026-12-29 to B alone,
@@ -131,7 +131,7 @@ public contract address, not a secret. No values are reproduced here.)
 - **Fixes applied the same day** (AUDIT.md §9): F1+F2 pull-model payment
   (buyer approves, contract pulls via `transferFrom`, `usdcCredited`
   deleted); F3 minter starts at `address(0)`, one-time wiring with
-  code-length checks, 0.1 GB cutoff enforced in `GBToken.burnFrom`;
+  code-length checks, 0.1 GB cutoff enforced in `ReddmuleToken.burnFrom`;
   F4 burn caps (2 GB/call, 100 GB/week); F5 banned wallet may self-burn;
   F6 weekly check includes the +10% bonus; F7 frozen code still works
   for the locked wallet; F9 separate `weeklyMinted` tracker; F10/F15
@@ -164,7 +164,7 @@ public contract address, not a secret. No values are reproduced here.)
   max — a combined cap was rejected because it re-introduces the F9
   griefing vector); G3 hook unwired fails closed (mint/transfer/burn
   revert); G4 owner-only `sweepUsdc()` to the revenue wallet; G5
-  constructor rejects a non-GBToken `token_`, plus `OFFICIAL_USDC`
+  constructor rejects a non-ReddmuleToken `token_`, plus `OFFICIAL_USDC`
   and `usdcIsOfficial()` with a blocking deployment-plan gate; G7
   worker/revenue address guards and worker != buyer at mint; G9
   12-confirmation wait on the mint tx before the daemon enables a
@@ -228,7 +228,7 @@ public contract address, not a secret. No values are reproduced here.)
   Banning blocks buying and access only. The G2=A received channel
   (100 GB received/week) is still enforced by the `weeklyReceived`
   tracker, not by any gate.
-- **R87 Reddmule Dust:** second balance on GBToken, hardcoded 10:1,
+- **R87 Reddmule Dust:** second balance on ReddmuleToken, hardcoded 10:1,
   minted together at purchase ($3 → 10 GB + 1 Dust, $6 → 20 + 2,
   $12 → 40 + 4; $12 + code → 44 GB + 5 Dust, NOT 4.4 — Fix 1,
   2026-12-29: the bonus 4 GB carries 1 Dust, rounded up from 0.4).
@@ -269,7 +269,7 @@ public contract address, not a secret. No values are reproduced here.)
 
 ## 9. Dust fixes, Fixes 1–3 — 2026-12-29 (NOT audited, NOT deployable)
 
-- **Fix 1 — Dust on bonus GB: 5 Dust, not 4.4.** `GBToken.dustForMint()`
+- **Fix 1 — Dust on bonus GB: 5 Dust, not 4.4.** `ReddmuleToken.dustForMint()`
   rounds exact 10:1 UP to whole Dust ($12 + code → 44 GB + 5 Dust;
   the bonus 4 GB carries 1 Dust, rounded up from 0.4 — deliberately
   NOT a strict 10:1 on the bonus). Sends still move Dust at the exact

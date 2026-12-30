@@ -1,4 +1,4 @@
-// Unit tests for GBToken + AccessMetering — local Ganache only, no live chain.
+// Unit tests for ReddmuleToken + AccessMetering — local Ganache only, no live chain.
 // PULL MODEL (fixed 2026-12-29, audit F1/F2): the buyer APPROVES Access
 // for the package amount, then the operator calls mintForPayment, which
 // pulls the USDC from the buyer with transferFrom. No USDC is ever pushed
@@ -48,7 +48,7 @@ async function main() {
   };
 
   const usdc = await deploy("MockUSDC_sol_MockUSDC.abi", "MockUSDC_sol_MockUSDC.bin", owner, []);
-  const token = await deploy("GBToken_sol_GBToken.abi", "GBToken_sol_GBToken.bin", owner, [A.owner]);
+  const token = await deploy("ReddmuleToken_sol_ReddmuleToken.abi", "ReddmuleToken_sol_ReddmuleToken.bin", owner, [A.owner]);
   const access = await deploy("AccessMetering_sol_AccessMetering.abi", "AccessMetering_sol_AccessMetering.bin",
     owner, [await usdc.getAddress(), await token.getAddress(), A.operator, A.revenue]);
   check("minter starts at address(0), owner is NOT the minter (F3)", (await token.minter()) === ethers.ZeroAddress);

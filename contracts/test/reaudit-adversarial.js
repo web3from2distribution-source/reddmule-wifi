@@ -35,7 +35,7 @@ async function main() {
   const codeHash = hash("12345");
 
   const usdc = await deploy("MockUSDC_sol_MockUSDC.abi", "MockUSDC_sol_MockUSDC.bin", owner, []);
-  const token = await deploy("GBToken_sol_GBToken.abi", "GBToken_sol_GBToken.bin", owner, [A.owner]);
+  const token = await deploy("ReddmuleToken_sol_ReddmuleToken.abi", "ReddmuleToken_sol_ReddmuleToken.bin", owner, [A.owner]);
   const access = await deploy("AccessMetering_sol_AccessMetering.abi", "AccessMetering_sol_AccessMetering.bin", owner, [await usdc.getAddress(), await token.getAddress(), A.operator, A.revenue]);
   await (await token.connect(owner).setMinter(await access.getAddress())).wait();
   await (await token.connect(owner).setHook(await access.getAddress())).wait();
@@ -107,7 +107,7 @@ async function main() {
   // R7 (G1 FIXED 2026-12-29): one-time wiring now validates the candidate
   // is an Access contract for THIS token — wiring minter to MockUSDC reverts
   // and leaves minter at address(0), so the token is NOT bricked.
-  const tokenB = await deploy("GBToken_sol_GBToken.abi", "GBToken_sol_GBToken.bin", owner, [A.owner]);
+  const tokenB = await deploy("ReddmuleToken_sol_ReddmuleToken.abi", "ReddmuleToken_sol_ReddmuleToken.bin", owner, [A.owner]);
   const accessB = await deploy("AccessMetering_sol_AccessMetering.abi", "AccessMetering_sol_AccessMetering.bin", owner, [await usdc.getAddress(), await tokenB.getAddress(), A.operator, A.revenue]);
   await reverts("R7a setMinter to an arbitrary contract (MockUSDC) REVERTS (G1 fixed)", tokenB.connect(owner).setMinter(await usdc.getAddress()));
   check("R7a2 minter still address(0) after failed wiring (not bricked)", (await tokenB.minter()) === ethers.ZeroAddress);
@@ -119,7 +119,7 @@ async function main() {
   check("R7b mint through correctly-wired minter succeeds after the failed wiring", (await tokenB.balanceOf(A.buyer)) === GB(10));
 
   // R8 (G1 FIXED 2026-12-29): hook wired to an arbitrary contract reverts too.
-  const tokenC = await deploy("GBToken_sol_GBToken.abi", "GBToken_sol_GBToken.bin", owner, [A.owner]);
+  const tokenC = await deploy("ReddmuleToken_sol_ReddmuleToken.abi", "ReddmuleToken_sol_ReddmuleToken.bin", owner, [A.owner]);
   const accessC = await deploy("AccessMetering_sol_AccessMetering.abi", "AccessMetering_sol_AccessMetering.bin", owner, [await usdc.getAddress(), await tokenC.getAddress(), A.operator, A.revenue]);
   await (await tokenC.connect(owner).setMinter(await accessC.getAddress())).wait();
   await reverts("R8 setHook to an arbitrary contract (MockUSDC) REVERTS (G1 fixed)", tokenC.connect(owner).setHook(await usdc.getAddress()));
@@ -132,7 +132,7 @@ async function main() {
 
   // R9 (G3 FIXED 2026-12-29): hook NEVER wired -> mint and transfer now
   // FAIL CLOSED instead of silently minting with no ledger/gate.
-  const tokenD = await deploy("GBToken_sol_GBToken.abi", "GBToken_sol_GBToken.bin", owner, [A.owner]);
+  const tokenD = await deploy("ReddmuleToken_sol_ReddmuleToken.abi", "ReddmuleToken_sol_ReddmuleToken.bin", owner, [A.owner]);
   const accessD = await deploy("AccessMetering_sol_AccessMetering.abi", "AccessMetering_sol_AccessMetering.bin", owner, [await usdc.getAddress(), await tokenD.getAddress(), A.operator, A.revenue]);
   await (await tokenD.connect(owner).setMinter(await accessD.getAddress())).wait();
   // hook left at address(0) on purpose
@@ -168,7 +168,7 @@ async function main() {
   // R11/R12: 200 GB acquired in one week — receive 100 first, then mint 100 (F9 split)
   // victim: mint $30 = 100 GB (fresh wallet in a new deployment to avoid week pollution)
   const usdc2 = await deploy("MockUSDC_sol_MockUSDC.abi", "MockUSDC_sol_MockUSDC.bin", owner, []);
-  const token2 = await deploy("GBToken_sol_GBToken.abi", "GBToken_sol_GBToken.bin", owner, [A.owner]);
+  const token2 = await deploy("ReddmuleToken_sol_ReddmuleToken.abi", "ReddmuleToken_sol_ReddmuleToken.bin", owner, [A.owner]);
   const access2 = await deploy("AccessMetering_sol_AccessMetering.abi", "AccessMetering_sol_AccessMetering.bin", owner, [await usdc2.getAddress(), await token2.getAddress(), A.operator, A.revenue]);
   await (await token2.connect(owner).setMinter(await access2.getAddress())).wait();
   await (await token2.connect(owner).setHook(await access2.getAddress())).wait();
@@ -221,7 +221,7 @@ async function main() {
   await reverts("R15d non-owner cannot sweepUsdc", access.connect(operator).sweepUsdc());
 
   // R16 (G5 FIXED 2026-12-29): Access constructor now rejects a
-  // non-GBToken contract as token_ — deploying with MockUSDC reverts
+  // non-ReddmuleToken contract as token_ — deploying with MockUSDC reverts
   // at deploy time instead of failing opaquely at first mint.
   let wrongDeployed = false;
   try {

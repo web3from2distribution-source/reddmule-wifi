@@ -7,7 +7,9 @@ and by writing my own adversarial tests.
 
 **Date:** 2026-12-29
 **Scope:** `~/workspace/goals/kuok-server-wi-fi-gb-pilot/contracts/`
-- `GBToken.sol` (229 lines) — Contract 1, ERC-20, 1 token = 1 GB, 18 decimals
+- `ReddmuleToken.sol` (480 lines) — Contract 1, ERC-20, 1 token = 1 GB, 18 decimals
+  (renamed 2026-12-30 from `GBToken.sol`; §§1–19 below refer to it under its
+  former name GBToken — same contract, wording-only rename, see §20)
 - `AccessMetering.sol` (445 lines) — Contract 2, payment credit, commission,
   transfer gate, metered burn
 - `MockUSDC.sol` (47 lines) — test-only fake USDC, never mainnet
@@ -2973,3 +2975,402 @@ no mainnet, no real money, no real keys.
    of the off-chain daemon beyond the portal logic tested here,
    no formal verification — same as every prior round.
 
+## 20. RENAME 2026-12-30 — GBToken → ReddmuleToken (NOT covered by any audit)
+
+Wording-only rename of Contract 1. No logic changed, no audit of the
+renamed code has been run — the rename is verified by re-running the
+existing compile / test / Slither checks below, not by a fresh audit.
+Nothing is deployed, no mainnet, no real money, no real keys.
+
+### 20.1 Old → new
+
+| Item | Old | New |
+|---|---|---|
+| Contract | `GBToken` | `ReddmuleToken` |
+| File | `GBToken.sol` | `ReddmuleToken.sol` |
+| ERC-20 name | "Reddmule Wi-Fi GB" | "Reddmule Token" |
+| ERC-20 symbol | "RMGB" | "RDM" |
+| Wiring-check interface | `IGBTokenCheck` | `IReddmuleTokenCheck` |
+| Revert string | "token is not GBToken" | "token is not ReddmuleToken" |
+| Reddmule Dust | "Reddmule Dust" / "RDUST" | **unchanged** — "Reddmule Dust" / "RDUST" |
+
+No reason was found to keep "RMGB": "RDM" matches "Reddmule Token",
+does not collide with the Dust symbol "RDUST", and the symbol is not
+referenced anywhere else (portal, docs, tests) — only the contract
+itself. The old name/symbol are recorded in the code comments
+(`ReddmuleToken.sol` header + name/symbol lines) and here, so the
+rename is traceable.
+
+### 20.2 Files changed
+
+- `contracts/ReddmuleToken.sol` — renamed file; contract name, ERC-20
+  name/symbol, `@title`/`@notice`, rename-record comments. All other
+  "GB Token" / "GBToken" wording in the file was already the Dust /
+  GB-unit wording and is untouched.
+- `contracts/AccessMetering.sol` — import `./ReddmuleToken.sol`;
+  `ReddmuleToken` type, `IReddmuleTokenCheck`, NatSpec/error strings
+  ("Watches the Reddmule Token", `ReddmuleToken.dustForMint`,
+  `ReddmuleToken.sendGB()`, `ReddmuleToken.mint()`, "token is not
+  ReddmuleToken", "called by ReddmuleToken"). `sendGB`, `GBRecord`,
+  `PRICE_PER_GB_MICRO_USDC` and all GB-unit wording are untouched —
+  they name the GB unit, not the token.
+- `contracts/test/*.js` (all 9 suites) — build-artifact names
+  (`ReddmuleToken_sol_ReddmuleToken.abi/.bin`), source paths, and
+  check names only. No assertion logic changed.
+- `contracts/DEPLOYMENT_PLAN.md`, `PRELAUNCH_SCAN.md`, `SCAN.md` —
+  renamed throughout to the new name.
+- `contracts/AUDIT.md` — this section (§20) plus the Scope header
+  (§0). §§1–19 are left unedited as history and refer to the same
+  contract under its former name GBToken; the Scope header now says
+  so explicitly.
+- `contracts/build/` — rebuilt; `ReddmuleToken_sol_ReddmuleToken.*`
+  and `AccessMetering_sol_IReddmuleTokenCheck.*` replace the old
+  `GBToken_sol_GBToken.*` / `IGBTokenCheck` artifacts. No stale
+  GBToken artifacts remain in `build/`.
+
+### 20.3 No-logic-change evidence
+
+- `diff` of `GBToken.sol` (pre-rename backup) vs `ReddmuleToken.sol`:
+  only the `@title`, `@notice` (+ 3 rename-record comment lines),
+  `contract` line, and `name`/`symbol` lines differ. No function
+  body, constant value (other than name/symbol), or revert string
+  outside the one renamed token check changed.
+- `diff` of `AccessMetering.sol`: only the import, the
+  `ReddmuleToken` type / `IReddmuleTokenCheck` interface name, and
+  NatSpec/comment/error strings naming the token. No executable
+  statement changed except the type name on the `token` immutable
+  and the interface name in the constructor check.
+- Unchanged by design (verified by grep + the diffs above): price
+  locked $0.30/GB (R88, `PRICE_PER_GB_MICRO_USDC = 300_000`), R89
+  exact $3/$6/$12 only, Dust 10:1 mint/send ratios and Dust-stays-
+  on-burn (R87), 2 GB/call and 100 GB/week burn caps, G2 per-channel
+  100 GB minted + 100 GB received/week, sendGB-only transfers,
+  transfer gate removed (R70 B alone).
+
+### 20.4 Verification (re-run after the rename)
+
+- **Compile — clean, 0 warnings/errors.** `solcjs` (solc 0.8.24,
+  `--optimize --optimize-runs 200`): `ReddmuleToken.sol
+  AccessMetering.sol MockUSDC.sol` → `build/`, exit 0. Also
+  compiled clean with the real solc 0.8.24 static binary
+  (optimizer on, 200 runs) into a scratch dir.
+- **Tests — ALL pass, counts identical to the pre-rename baseline:**
+
+  | Suite | Before | After |
+  |---|---|---|
+  | `test/run-tests.js` | 54 passed, 0 failed | 54 passed, 0 failed |
+  | `test/audit-adversarial.js` | 46 passed, 0 failed | 46 passed, 0 failed |
+  | `test/reaudit-adversarial.js` | 52 passed, 0 failed | 52 passed, 0 failed |
+  | `test/fixes2-tests.js` | 29 passed, 0 failed | 29 passed, 0 failed |
+  | `test/r70-r87-tests.js` | 50 passed, 0 failed | 50 passed, 0 failed |
+  | `test/round3-adversarial.js` | 92 passed, 0 failed | 92 passed, 0 failed |
+  | `test/round4-adversarial.js` | 83 passed, 0 failed | 83 passed, 0 failed |
+  | `test/r89-exact-payments.js` | 47 passed, 0 failed | 47 passed, 0 failed |
+  | **Fixer/author total** | **453 passed, 0 failed** | **453 passed, 0 failed** |
+  | `test/round5-adversarial.js` | 87 passed, 0 failed | 87 passed, 0 failed |
+  | **Grand total** | **540 passed, 0 failed** | **540 passed, 0 failed** |
+
+- **Live name/symbol check (local Ganache, fresh deploy of the
+  rebuilt artifact):** `name()` returns "Reddmule Token",
+  `symbol()` returns "RDM", `decimals()` 18, `dustName()` still
+  "Reddmule Dust", `dustSymbol()` still "RDUST".
+- **Slither 0.11.6 (fresh, solc 0.8.24 static binary):**
+  `AccessMetering.sol` (+ `ReddmuleToken.sol` via import): **5
+  results, all Informational — identical to every prior run**
+  (timestamp ×2, low-level-calls ×2, incorrect-equality ×1;
+  see SCAN.md). `ReddmuleToken.sol` standalone: **0 results.**
+  No NEW findings vs §19.4.
+- **Portal — NOT edited (out of scope, reported):** the customer
+  portal source still says "GB Token" once
+  (`wi-fi-gb-customer-portal/client/src/App.tsx:2008`, Rules &
+  privacy: "Contract 1, the GB Token (ERC-20 mint / transfer /
+  burn)"), and the control panel source once
+  (`wi-fi-gb-control-panel/client/src/App.tsx:2541`, "Contract 1
+  GB Token"). Both should say "Reddmule Token" in a portal edit;
+  the contracts do not depend on that copy.
+
+### 20.5 Staged copy
+
+The staged repo copy in `~/workspace/reddmule-wifi-repo/contracts/`
+was re-synced to the renamed contracts plus this AUDIT.md §20
+(`diff -r` clean except `package.json`/`package-lock.json`, which
+were never in the staged copy). The old `GBToken.sol` does NOT
+remain in the staged copy. NOT pushed to GitHub. Do not deploy
+from the repo until the §19.9 operational gates clear.
+## 21. ROUND-6 RE-AUDIT — fresh independent re-audit of the GBToken → ReddmuleToken rename (2026-12-30)
+
+Independent round-6 re-audit by a fresh auditor who did NOT do the
+rename and took nothing from the renamer on trust. Scope: the rename
+change set (§20) in `ReddmuleToken.sol` / `AccessMetering.sol` — the
+contract rename, the ERC-20 name/symbol change, the file rename, the
+`IReddmuleTokenCheck` interface rename — plus a re-proof of the key
+prior fixes. Read both contracts in full, compiled them fresh two
+independent ways, verified the shipped `build/` artifacts byte-match
+a fresh compile, re-ran every existing suite, wrote and ran a new
+adversarial suite (`test/round6-adversarial.js`, 73 checks), ran
+Slither 0.11.6 fresh, and checked the portal copy and the deployment
+docs for stale token-name references. Sandbox only: no mainnet
+deployment, no live USDC, no mainnet-fork test, no money, no real
+keys, no server rented, nothing pushed to GitHub. Contracts NOT
+edited by this audit.
+
+## VERDICT — SAFE FOR MAINNET PILOT (with the operational gates in §21.9 still to clear)
+
+The rename is complete and behavior-preserving. `name()` returns
+"Reddmule Token", `symbol()` returns "RDM", `decimals()` 18, Dust
+name/symbol unchanged ("Reddmule Dust" / "RDUST"); no `GBToken`
+contract, file, ABI entry, artifact, or bytecode string remains
+anywhere in the contracts folder — the only "GBToken" / "RMGB"
+mentions left are the deliberate rename-record comments in the two
+`.sol` headers and the §20 history in this file and `SCAN.md`. All
+540 prior checks re-run green with identical counts, and the new
+73-check adversarial suite proves the rename plus the exact-payment
+rules, the Dust ratios, and the key prior fixes from scratch. One
+new Low finding (L-R6-1, documentation only): a stale header
+comment in `ReddmuleToken.sol` still says the mint price is a
+price-setting function, contradicting R88 — the code has no price
+setter (verified by ABI inspection and by test), so this cannot
+move money, but the comment should be corrected before mainnet so
+a future deployer is not misled. No other new findings of any
+severity. The carried-over opens from rounds 1–5 are unchanged
+(see §21.8) — they are operational / accepted-risk items, not code
+defects found by this round.
+
+## 21.1 Compile — clean, artifacts verified two independent ways
+
+- `npx solcjs --bin --abi --optimize --optimize-runs 200 -o
+  /tmp/r6-build ReddmuleToken.sol AccessMetering.sol MockUSDC.sol`
+  (solc 0.8.24 from `node_modules`), rc 0, **zero warnings,
+  zero errors**.
+- All 14 shipped `build/` artifacts byte-identical to the fresh
+  solcjs compile (`cmp` on every `.abi` and `.bin` — 14/14 MATCH).
+- Second compile with the real solc 0.8.24 static binary
+  (`~/.solc-select/artifacts/solc-0.8.24/solc-0.8.24`, optimizer
+  on, 200 runs): all 7 contracts byte-identical to the shipped
+  artifacts (BIN MATCH + ABI MATCH for AccessMetering, IERC20,
+  IReddmuleTokenCheck, MockUSDC, IAccessTokenCheck, ITransferHook,
+  ReddmuleToken — the native binary names outputs by contract
+  only, the solcjs outputs by file + contract; contents identical).
+  The shipped build is the source in this folder.
+
+## 21.2 Test suites — ALL re-run by this auditor (fixer's 453/453 and round-5's 87/87 confirmed, not trusted)
+
+| Suite | This run |
+|---|---|
+| `test/run-tests.js` | **54 passed, 0 failed** |
+| `test/audit-adversarial.js` | **46 passed, 0 failed** |
+| `test/reaudit-adversarial.js` | **52 passed, 0 failed** |
+| `test/fixes2-tests.js` | **29 passed, 0 failed** |
+| `test/r70-r87-tests.js` | **50 passed, 0 failed** |
+| `test/round3-adversarial.js` | **92 passed, 0 failed** |
+| `test/round4-adversarial.js` | **83 passed, 0 failed** |
+| `test/r89-exact-payments.js` | **47 passed, 0 failed** |
+| **Fixer's suites total** | **453 passed, 0 failed** |
+| `test/round5-adversarial.js` | **87 passed, 0 failed** |
+| **Prior total** | **540 passed, 0 failed** |
+| **NEW `test/round6-adversarial.js` (this audit)** | **73 passed, 0 failed** |
+| **Grand total** | **613 passed, 0 failed** |
+
+The pre-rename baseline (453 + 87 = 540) reproduced exactly, same
+counts as §20.4 — the rename changed no behavior any existing
+suite can observe.
+
+## 21.3 What the new round-6 adversarial suite proves (73 checks)
+
+- **R6-1 — on-chain identity.** `name()` = "Reddmule Token",
+  `symbol()` = "RDM", `decimals()` = 18, `dustName()` =
+  "Reddmule Dust", `dustSymbol()` = "RDUST", `dustDecimals()` =
+  18; `totalSupply` and `totalDustSupply` start at 0.
+- **R6-2 — no GBToken remains.** No "GBToken" / "RMGB" /
+  "Reddmule Wi-Fi GB" string in either contract's ABI or bytecode
+  (checked in plain ASCII and in the optimizer's bit-shifted
+  constant encodings — see the note below); the new revert
+  string "token is not ReddmuleToken" IS in the Access bytecode;
+  the new name/symbol ARE in the token bytecode;
+  `IReddmuleTokenCheck` is in the Access source and its build
+  artifact, `IGBTokenCheck` is gone from source and `build/`;
+  `build/` holds exactly 14 files, none mentioning GBToken;
+  `GBToken.sol` does not exist and `ReddmuleToken.sol` does;
+  `sendGB` / `dustForMint` / `dustForGb` / `mint` / `burnFrom` /
+  `burn` all still present in the token ABI. (Optimizer note:
+  the 200-run optimizer stores constant-string getter literals
+  bit-shifted — e.g. `name()` is `shl(0x91,
+  0x2932b23236bab632902a37b5b2b7)` where the literal is
+  "Reddmule Token" >> 1, and `dustSymbol()` is `shl(0xda,
+  0x14911554d5)` where the literal is "RDUST" >> 2 — so the
+  plain ASCII of "Reddmule Token" / "RDUST" never appears
+  contiguously in the bytecode. A naive ASCII-only grep for the
+  new name in the bytecode FAILS even though `name()` returns
+  it on-chain; the suite checks the plain, >>1 and >>2 forms.
+  The first draft of this suite hit exactly this and was fixed
+  by reading the solc `--asm` output — a test-harness artifact,
+  not a contract issue. The on-chain `name()` / `symbol()` /
+  `dustName()` / `dustSymbol()` calls in R6-1 are the ground
+  truth.)
+- **R6-3 — exact packages still mint with correct Dust (R87/R89).**
+  $3 → 10 GB + 1 Dust, $6 → 20 + 2, $12 → 40 + 4,
+  $12 + code → 44 + 5 Dust (bonus Dust rounds UP, not 4.4);
+  code-sale split worker $1.80 / revenue $10.20; `dustForGb(44)`
+  = 4.4 Dust exact, `dustForMint(44)` = 5 Dust;
+  `totalSupply` 114 GB / `totalDustSupply` 12 Dust after the
+  four mints.
+- **R6-4 — non-exact amounts still revert (R89).** $11.90, $13,
+  $3.01, $2.99 each revert, credit $0 GB, pull $0 USDC, leave
+  the payment hash unused — and the same hash then mints an
+  exact $12 → 40 GB (4/4). `gbForUsdc($11.90)` and
+  `gbForUsdc($13)` revert with the exact-package message.
+- **R6-5 — prior fixes re-proven.** F3: minter and hook are
+  Access, owner cannot mint directly, `setMinter`/`setHook`
+  one-time. G1: on a freshly deployed token,
+  `setMinter(MockUSDC)`, `setMinter(EOA)` and
+  `setHook(MockUSDC)` all revert and the token stays unwired
+  (minter/hook still address(0), fail-closed); mint on the
+  unwired token reverts. F1/F2: invented hash with no
+  funds/approval reverts; a mint naming an unfunded buyer
+  reverts (nothing to pull). R38: hash reuse reverts. R88:
+  `PRICE_PER_GB_MICRO_USDC == 300000`, no price setter in the
+  Access ABI. R89: no `MIN_BUY` / tier / fallback / excess
+  function in the Access ABI. R87: direct `transfer()` /
+  `transferFrom()` / `approve()` all revert with the R87
+  messages; Dust moves with GB on send at exact 10:1
+  (5 GB send moves 0.5 Dust). F4: `burnForUsage` > 2 GB per
+  call reverts; burns stop at exactly the 0.1 GB cutoff and a
+  burn at the cutoff reverts; `isAccessAllowed` false at the
+  cutoff; Dust stays untouched through burns to the cutoff
+  (R87 Fix 2). G2: $12 mint over the 100 GB/week minted limit
+  reverts; a wallet with 80 GB minted can still RECEIVE 100 GB
+  via transfer — the channels are independent (G2/F9) — and
+  one further GB to that receiver reverts at the 100 GB/week
+  received limit. Transfer gate removed (R70 B): a banned
+  wallet cannot buy or access, but CAN send GB (5 GB sent, Dust
+  moved 4 → 3.5) and CAN receive GB (1 GB in, Dust 3.5 → 3.6);
+  a self-burn leaves Dust untouched (3.6 Dust after burning
+  1 GB).
+
+## 21.4 Slither 0.11.6 — fresh, no new findings
+
+- Venv
+  `~/workspace/goals/chinese-checkers-usdc-app/hidden_files/scan-work/venv/bin/slither`
+  (0.11.6), solc 0.8.24 via the venv's solc wrapper (verified
+  0.8.24+commit.e11b9ed9), 102 detectors.
+- **AccessMetering: 5 informational only, no high/medium/low —
+  byte-identical to the round-3/round-4/round-5 runs:** timestamp
+  ×2 (weekly-window comparisons — F20, accepted),
+  low-level-calls ×2 (`_safeTransfer` / `_safeTransferFrom` —
+  F21, deliberate), incorrect-equality ×1 (pre-existing
+  `data.length == 0` check).
+- **ReddmuleToken standalone: 0 results.**
+- No NEW findings vs §19.4 / §20.4.
+
+## 21.5 Findings
+
+**Critical: none. High: none. Medium: none.**
+
+**Low: 1 (documentation only, no code impact).**
+
+- **L-R6-1 — stale header comment contradicts R88
+  (ReddmuleToken.sol, §2b R70 block, lines ~83–85).** The token
+  header still says: "Mint price is a price-setting function in
+  AccessMetering (R70 mint B), NOT fixed $0.30/GB." That was true
+  when R70-mint-B was implemented, but R88 (picked 2026-12-29,
+  per R72) removed the price-setting function entirely and the
+  price is now the locked constant
+  `PRICE_PER_GB_MICRO_USDC = 300_000` in AccessMetering. The
+  comment directly contradicts the file's own TRUST NOTES, the
+  AccessMetering header, and the code: there is no price setter
+  anywhere in either contract (verified by ABI inspection in
+  R6-5o and by the 540 prior checks). This cannot move money —
+  it is a comment — but a future deployer reading the token
+  header could believe a price lever exists and plan around
+  one. Fix: correct the two lines to say the price is locked at
+  $0.30/GB forever (R88) and the R70-mint-B setter was removed.
+  Pre-existing, not introduced by the rename: it sits in the
+  §2b R70 block, which §20.3's rename diff did not touch (the
+  diff changed only the title/notice, contract line and
+  name/symbol lines). No `GBToken.sol` backup survives on disk
+  to re-run that diff against, so the pre-rename origin is
+  established by the comment's subject matter (R70-mint-B,
+  superseded 2026-12-29) rather than by a diff — the rename
+  itself is verified independently by the ABI/bytecode checks
+  and the 613 passing checks.
+
+**No other new findings of any severity.** The rename changed
+no executable statement: the only live-code differences vs the
+pre-rename contracts are the contract/interface type names and
+the name/symbol constant values, both proven by the R6-1/R6-2
+checks above.
+
+## 21.6 Notes / observations (not findings)
+
+- **N-R6-1 (portal copy, carried over from §20.4, unchanged):**
+  the customer portal still says "Contract 1, the GB Token"
+  (`workspace/ts-spaces/wi-fi-gb-customer-portal/client/src/App.tsx:2008`,
+  Rules & privacy) and the control panel still says
+  "Contract 1 GB Token"
+  (`workspace/ts-spaces/wi-fi-gb-control-panel/client/src/App.tsx:2541`,
+  R55B line). Both should say "Reddmule Token" in a portal
+  edit. The other "Reddmule Wi-Fi GB" mentions in the portals
+  are GB-unit/package wording ("Reddmule Wi-Fi GB you get",
+  "deduct Reddmule Wi-Fi GB"), not the token name, and are
+  correct as written. The contracts do not depend on portal
+  copy. Out of scope for this audit; no portal files edited.
+- **N-R6-2 (docs clean):** `DEPLOYMENT_PLAN.md` and
+  `PRELAUNCH_SCAN.md` contain no live "GBToken" / "RMGB"
+  references; the only old-name mentions in `SCAN.md` are the
+  deliberate rename-record lines in its §20 section. The
+  rename-record comments in the two `.sol` headers are the
+  intended traceability, not staleness.
+- **N-R6-3 (carried over):** the off-chain daemon still chooses
+  the `buyer` parameter in `mintForPayment` (F11, open since
+  round 1) — a compromised daemon key could credit a different
+  approved wallet. Bounded by off-chain reconciliation; the
+  daemon-signed attestation follow-up is still outstanding.
+  Not a rename issue.
+
+## 21.7 Staged copy
+
+The staged repo copy in `~/workspace/reddmule-wifi-repo/contracts/`
+was re-synced to the renamed contracts plus this audit's
+`test/round6-adversarial.js` and this AUDIT.md §21 (`diff -r`
+clean except `package.json`/`package-lock.json`, which were
+never in the staged copy, and `build/`/`node_modules/`, which
+were never in the staged copy). The old `GBToken.sol` does NOT
+remain in the staged copy. NOT pushed to GitHub. Do not deploy
+from the repo until the §21.9 operational gates clear.
+
+## 21.8 Carried-over opens (unchanged from §19.8 / §20)
+
+All §19.8 operational gates still stand: no server rented, no
+Polygon RPC key (R56) verified live, official USDC address still
+to be verified on Polygonscan before wiring, one-time wiring
+(`setMinter`/`setHook`, G1) to be verified before calling, live
+operator field test still outstanding. L-R6-1 above is a new
+doc-only item to correct alongside them. Nothing is deployed,
+no mainnet, no real money, no real keys.
+
+## 21.9 What still blocks mainnet deployment
+
+1. Operational gates (§21.8): Contabo server, Alchemy/Infura
+   Polygon RPC key configured server-side, USDC address verified
+   on Polygonscan, one-time wiring verified, live operator field
+   test (publish payment address, a real $3 sale, worker
+   create/freeze/payout, kill-switch, daemon poll, real WireGuard
+   QR/scan, eSIM activation, MetaMask pay/sign in a real browser).
+2. L-R6-1: correct the stale price-setter comment in
+   `ReddmuleToken.sol` (§21.5) — doc-only, but do it before
+   mainnet so no future deployer plans around a price lever
+   that does not exist.
+3. The portal "GB Token" copy (§21.6 N-R6-1) should say
+   "Reddmule Token" in the next portal edit — cosmetic, not a
+   deployment blocker.
+4. No mainnet-fork test, no gas measurement on mainnet, no audit
+   of the off-chain daemon beyond the portal logic tested in
+   round 5, no formal verification — same as every prior round.
+
+## 22. L-R6-1 FIX — stale price-setter comment corrected (2026-12-30, after round-6)
+
+L-R6-1 (§21.5) fixed: the stale header comment in `ReddmuleToken.sol` that said the mint price was a price-setting function now says the price setter was removed by R88 and price is locked at $0.30/GB forever, with no price-setter identifier named in the comment (so the round-4 source check for a price setter still passes). Comment-only change, no logic, no bytecode change in behaviour.
+
+Re-verification after the fix: all 10 suites re-run sequentially — run-tests 54, audit-adversarial 46, reaudit-adversarial 52, fixes2-tests 29, r70-r87-tests 50, round3-adversarial 92, round4-adversarial 83, r89-exact-payments 47, round5-adversarial 87, round6-adversarial 73 — **613 passed, 0 failed**. (First wording of the fix reintroduced the removed setter's name into the comment and failed round-4 check A12; reworded without the identifier, round-4 then passed 83/83.)
+
+`DEPLOYMENT_SEQUENCE.md` (goal folder) also renamed GBToken → ReddmuleToken in its live deploy steps. Portal "GB Token" copy (customer portal App.tsx:2008, control panel App.tsx:2541) still awaits the next portal edit — cosmetic, not a deployment blocker.

@@ -23,7 +23,7 @@
 // ALWAYS >= floor(GB / 10): minting gives exactly GB/10 Dust, sends move
 // both at floor(amount/10), and burns remove GB but never Dust. So the
 // "send without enough Dust reverts" branch CANNOT be triggered through
-// any current public function — the check in GBToken._transfer is a guard
+// any current public function — the check in ReddmuleToken._transfer is a guard
 // for a future Dust-spend path (e.g. cell-data redemption burning Dust),
 // which does not exist yet and needs its own ruling first. This file
 // proves the invariant instead (D5 below: after fractional sends and a
@@ -62,7 +62,7 @@ async function main() {
   const codeHash = hash("12345"), code2 = hash("54321");
 
   const usdc = await deploy("MockUSDC_sol_MockUSDC.abi", "MockUSDC_sol_MockUSDC.bin", owner, []);
-  const token = await deploy("GBToken_sol_GBToken.abi", "GBToken_sol_GBToken.bin", owner, [A.owner]);
+  const token = await deploy("ReddmuleToken_sol_ReddmuleToken.abi", "ReddmuleToken_sol_ReddmuleToken.bin", owner, [A.owner]);
   const access = await deploy("AccessMetering_sol_AccessMetering.abi", "AccessMetering_sol_AccessMetering.bin", owner, [await usdc.getAddress(), await token.getAddress(), A.operator, A.revenue]);
   await (await token.connect(owner).setMinter(await access.getAddress())).wait();
   await (await token.connect(owner).setHook(await access.getAddress())).wait();
@@ -117,7 +117,7 @@ async function main() {
   await reverts("D3c increaseAllowance() reverts (R87)", token.connect(buyer12).increaseAllowance(A.receiver, GB(1)));
   await reverts("D3d decreaseAllowance() reverts (R87)", token.connect(buyer12).decreaseAllowance(A.receiver, GB(1)));
   check("D3e allowance is always 0 (no GB allowance can ever be set)", (await token.allowance(A.buyer12, A.receiver)) === 0n);
-  const tokenAbiNames = abi("GBToken_sol_GBToken.abi").map((e) => e.name || "");
+  const tokenAbiNames = abi("ReddmuleToken_sol_ReddmuleToken.abi").map((e) => e.name || "");
   const accessAbiNames = abi("AccessMetering_sol_AccessMetering.abi").map((e) => e.name || "");
   check("D3f no cash-out / swap / withdraw function exists on either contract", ![...tokenAbiNames, ...accessAbiNames].some((n) => /cashout|cash_out|withdraw|swap|redeem|sell/i.test(n)));
   check("D3g no operator freeze function exists on either contract (R70 freeze A)", ![...tokenAbiNames, ...accessAbiNames].some((n) => /freeze/i.test(n) && !/freezeWorker/i.test(n)) && accessAbiNames.includes("freezeWorker"));
@@ -160,7 +160,7 @@ async function main() {
   check("D5c full-balance sendGB after a burn succeeds (Dust was more than enough)", (await token.balanceOf(A.buyer12)) === GB(0));
   check("D5d Dust after full send is the excess only (9 - 8.2 = 0.8 Dust left)", (await token.dustBalanceOf(A.buyer12)) === GB(0.8));
   // The real guard assertion is the revert-string check on source, below.
-  check("D5e GBToken source contains the R87 Dust guard", fs.readFileSync(path.join(__dirname, "..", "GBToken.sol"), "utf8").includes("insufficient Reddmule Dust for send (R87 10:1)"));
+  check("D5e ReddmuleToken source contains the R87 Dust guard", fs.readFileSync(path.join(__dirname, "..", "ReddmuleToken.sol"), "utf8").includes("insufficient Reddmule Dust for send (R87 10:1)"));
 
   // ---- D6: price LOCKED at $0.30/GB forever (R88, picked 2026-12-29,
   // per R72) — the R70-mint-B price-setting function is REMOVED. ----

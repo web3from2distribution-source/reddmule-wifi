@@ -53,7 +53,7 @@ async function main() {
     const c = await f.deploy(...args); await c.waitForDeployment(); return c;
   };
   const usdc = await deploy("MockUSDC_sol_MockUSDC.abi", "MockUSDC_sol_MockUSDC.bin", S.owner, []);
-  const token = await deploy("GBToken_sol_GBToken.abi", "GBToken_sol_GBToken.bin", S.owner, [A.owner]);
+  const token = await deploy("ReddmuleToken_sol_ReddmuleToken.abi", "ReddmuleToken_sol_ReddmuleToken.bin", S.owner, [A.owner]);
   const access = await deploy("AccessMetering_sol_AccessMetering.abi", "AccessMetering_sol_AccessMetering.bin",
     S.owner, [await usdc.getAddress(), await token.getAddress(), A.operator, A.revenue]);
   await (await token.connect(S.owner).setMinter(await access.getAddress())).wait();
@@ -82,22 +82,22 @@ async function main() {
   const gb3 = () => access.gbForUsdc(USDC(3));
 
   const accessAbi = abi("AccessMetering_sol_AccessMetering.abi");
-  const tokenAbi = abi("GBToken_sol_GBToken.abi");
+  const tokenAbi = abi("ReddmuleToken_sol_ReddmuleToken.abi");
   const accessSrc = fs.readFileSync(path.join(__dirname, "..", "AccessMetering.sol"), "utf8");
-  const tokenSrc = fs.readFileSync(path.join(__dirname, "..", "GBToken.sol"), "utf8");
+  const tokenSrc = fs.readFileSync(path.join(__dirname, "..", "ReddmuleToken.sol"), "utf8");
 
   // ---------- A. setPricePerGb is GONE (three independent proofs) ----------
   const accessNames = accessAbi.map((e) => e.name || "");
   const tokenNames = tokenAbi.map((e) => e.name || "");
   check("A1 Access ABI has no setPricePerGb and no pricePerGbMicroUsdc getter",
     !accessNames.includes("setPricePerGb") && !accessNames.includes("pricePerGbMicroUsdc"));
-  check("A2 GBToken ABI has no price function of any kind",
+  check("A2 ReddmuleToken ABI has no price function of any kind",
     !tokenNames.some((n) => /price/i.test(n)));
   check("A3 Access ABI has no PricePerGbChanged event",
     !accessAbi.some((e) => e.type === "event" && /price/i.test(e.name || "")));
   check("A4 Access ABI has no fallback or receive entry (unknown selectors revert, not fall through)",
     !accessAbi.some((e) => e.type === "fallback" || e.type === "receive"));
-  check("A5 GBToken ABI has no fallback or receive entry either",
+  check("A5 ReddmuleToken ABI has no fallback or receive entry either",
     !tokenAbi.some((e) => e.type === "fallback" || e.type === "receive"));
   // Every ABI entry whose name mentions price: exactly the constant getter.
   const priceNamed = accessNames.filter((n) => /price/i.test(n)).sort();
@@ -120,7 +120,7 @@ async function main() {
   }
   check("A11 AccessMetering.sol source contains no setPricePerGb / pricePerGbMicroUsdc / PricePerGbChanged",
     !accessSrc.includes("setPricePerGb") && !accessSrc.includes("pricePerGbMicroUsdc") && !accessSrc.includes("PricePerGbChanged"));
-  check("A12 GBToken.sol source contains no price setter either",
+  check("A12 ReddmuleToken.sol source contains no price setter either",
     !tokenSrc.includes("setPricePerGb") && !tokenSrc.includes("pricePerGb"));
   check("A13 price is a compile-time constant in source, not a state variable",
     accessSrc.includes("uint256 public constant PRICE_PER_GB_MICRO_USDC = 300_000"));

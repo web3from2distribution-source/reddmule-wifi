@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import "./GBToken.sol";
+import "./ReddmuleToken.sol";
 
 /// @title Reddmule Wi-Fi Access / Metering (Contract 2 of 2, v2)
 /// @author Miles (Muse) — draft for Polygon mainnet ONLY (no testnet rehearsal, user decision 2026-12-29)
-/// @notice Watches the GB Token, tells the WireGuard server who may
+/// @notice Watches the Reddmule Token, tells the WireGuard server who may
 ///   connect, tracks use, handles worker codes / commission splits,
-///   and calls burn on Contract 1. It does NOT meter bytes — the
+///   and calls burn on Contract 1. Contract 1 renamed 2026-12-30:
+///   GBToken -> ReddmuleToken, "Reddmule Wi-Fi GB" / "RMGB" ->
+///   "Reddmule Token" / "RDM" — wording only, no logic change.
+///   It does NOT meter bytes — the
 ///   off-chain daemon polls `wg show wg0 transfer` every 60 seconds
 ///   and reports usage here (R10, R14).
 ///
@@ -63,7 +66,7 @@ import "./GBToken.sol";
 ///      transaction ($3 -> 10 GB + 1 Dust, $6 -> 20 + 2, $12 -> 40 + 4;
 ///      bonus GB included, rounded UP to whole Dust: $12 + code ->
 ///      44 GB + 5 Dust, NOT 4.4 — the bonus 4 GB carries 1 Dust,
-///      rounded up from 0.4; see GBToken.dustForMint, Fix 1
+///      rounded up from 0.4; see ReddmuleToken.dustForMint, Fix 1
 ///      2026-12-29).
 ///   6. As GB is used, the daemon calls burnForUsage. It burns at
 ///      most down to the 0.1 GB cutoff — the peer is disabled at
@@ -87,7 +90,7 @@ import "./GBToken.sol";
 ///     code, no commission, and no locked price with it. The
 ///     receiving wallet needs its own code for its own future buys.
 ///     Commission is paid only on mint, never on transfer.
-///   - Sends go ONLY through GBToken.sendGB() (R87): direct
+///   - Sends go ONLY through ReddmuleToken.sendGB() (R87): direct
 ///     transfer()/transferFrom()/approve() revert on the token, and
 ///     every send moves Reddmule Dust at 10:1 or reverts.
 ///   - The clean-wallet + receiver-limit gate from draft C was
@@ -168,10 +171,10 @@ import "./GBToken.sol";
 ///     price later means deploying a new contract. See AUDIT.md
 ///     §15 (round-3 finding H1, fixed).
 ///   - DUST (R87, picked 2026-12-29): every mint also mints
-///     Reddmule Dust at 10:1 inside GBToken.mint() — $3 -> 10 GB +
+///     Reddmule Dust at 10:1 inside ReddmuleToken.mint() — $3 -> 10 GB +
 ///     1 Dust, $6 -> 20 + 2, $12 -> 40 + 4 (bonus GB included,
 ///     rounded UP to whole Dust: $12 + code -> 44 GB + 5 Dust, NOT
-///     4.4 — Fix 1, 2026-12-29; see GBToken.dustForMint). Dust is a
+///     4.4 — Fix 1, 2026-12-29; see ReddmuleToken.dustForMint). Dust is a
 ///     second balance on the token, not a separate contract.
 ///     Dust as Wi-Fi is used, pick A (Fix 2, 2026-12-29): Dust
 ///     STAYS when GB is burned for usage — burnForUsage never
@@ -189,12 +192,12 @@ interface IERC20 {
     function balanceOf(address account) external view returns (uint256);
 }
 
-/// @notice Minimal view of the GBToken, used ONLY to validate the
-/// constructor (audit G5): a candidate token_ must be a GBToken —
+/// @notice Minimal view of the ReddmuleToken, used ONLY to validate the
+/// constructor (audit G5): a candidate token_ must be a ReddmuleToken —
 /// it must expose owner(). A contract with no owner() (e.g.
 /// MockUSDC) reverts the constructor, so a wrong-token deployment
 /// fails loudly at deploy time instead of opaquely at first mint.
-interface IGBTokenCheck {
+interface IReddmuleTokenCheck {
     function owner() external view returns (address);
 }
 
@@ -261,12 +264,12 @@ contract AccessMetering is ITransferHook {
         address from;
         address to;
         uint256 amount; // GB, 18 decimals
-        bytes32 refHash; // payment hash for mint, zero otherwise (see GBToken)
+        bytes32 refHash; // payment hash for mint, zero otherwise (see ReddmuleToken)
         uint64 timestamp;
     }
 
     IERC20 public immutable usdc;
-    GBToken public immutable token;
+    ReddmuleToken public immutable token;
     address public immutable owner;
 
     /// @notice Daemon / server wallet: verifies payments off-chain and
@@ -352,7 +355,7 @@ contract AccessMetering is ITransferHook {
     /// @param usdcToken Official Polygon USDC
     /// 0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359 (chain 137, mainnet only).
     /// No test token — mainnet deployment only, user decision 2026-12-29.
-    /// @param token_ Deployed GBToken address.
+    /// @param token_ Deployed ReddmuleToken address.
     /// @param operator_ Daemon/server wallet.
     /// @param revenueWallet_ Operator revenue wallet.
     constructor(address usdcToken, address token_, address operator_, address revenueWallet_) {
@@ -362,9 +365,9 @@ contract AccessMetering is ITransferHook {
         // wrong addresses — a wrong address is not caught otherwise.
         require(usdcToken.code.length > 0, "usdc is not a contract");
         require(token_.code.length > 0, "token is not a contract");
-        // Audit G5 (FIXED 2026-12-29): token_ must be a GBToken —
+        // Audit G5 (FIXED 2026-12-29): token_ must be a ReddmuleToken —
         // it must expose owner(). Deploying with MockUSDC (or any
-        // non-GBToken contract) as token_ reverts here, loudly, at
+        // non-ReddmuleToken contract) as token_ reverts here, loudly, at
         // deploy time. usdcToken must not be the token, this
         // contract, or the operator/revenue wallets. The official-
         // USDC check itself is usdcIsOfficial() + the blocking
@@ -373,11 +376,11 @@ contract AccessMetering is ITransferHook {
         require(usdcToken != token_, "usdc is the token");
         require(usdcToken != address(this), "usdc is this contract");
         require(token_ != address(this), "token is this contract");
-        require(IGBTokenCheck(token_).owner() != address(0), "token is not GBToken");
+        require(IReddmuleTokenCheck(token_).owner() != address(0), "token is not ReddmuleToken");
         require(operator_ != address(0), "operator is zero address");
         require(revenueWallet_ != address(0), "revenue wallet is zero address");
         usdc = IERC20(usdcToken);
-        token = GBToken(token_);
+        token = ReddmuleToken(token_);
         owner = msg.sender;
         operator = operator_;
         revenueWallet = revenueWallet_;
@@ -595,7 +598,7 @@ contract AccessMetering is ITransferHook {
     }
 
     // ------------------------------------------------------------------
-    // Transfer hook (ITransferHook) — called by GBToken
+    // Transfer hook (ITransferHook) — called by ReddmuleToken
     // ------------------------------------------------------------------
 
     /// @notice Checked before every mint / transfer / burn. Transfer
